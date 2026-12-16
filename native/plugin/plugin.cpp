@@ -373,7 +373,8 @@ void sync_cursor(HWND window) {
 // 用游戏客户区大小更新虚拟光标边界。窗口化、分辨率或显示模式切换时保留现有位置并裁剪。
 void synchronize_virtual_cursor_bounds(HWND window) {
     RECT client{};
-    if (window && GetClientRect(window, &client))
+    // 最小化时的空客户区不能把切出前的位置裁到左上角。
+    if (window && GetClientRect(window, &client) && client.right > client.left && client.bottom > client.top)
         runtime->cursor_input.cursor.set_bounds(client.right - client.left, client.bottom - client.top);
 }
 
@@ -594,13 +595,10 @@ void restore_after_focus(HWND window) {
     if (GetForegroundWindow() != window) return;
     // Present 也会探测焦点，但它只能请求窗口线程恢复，不能改写 CursorInput。
     if (GetCurrentThreadId() != GetWindowThreadProcessId(window, nullptr)) { request_cursor_sync(); return; }
-    // Alt-Tab 期间设备/物理坐标可能已变化，窗口线程重建源，不能沿用旧 relative 判定。
-    const auto [width, height] = runtime->cursor_input.cursor.bounds();
     const auto [old_x, old_y] = runtime->cursor_input.cursor.position();
     POINT physical{old_x, old_y};
     if (!GetCursorPos(&physical) || !ScreenToClient(window, &physical)) physical = {old_x, old_y};
-    runtime->cursor_input = CursorInput{};
-    runtime->cursor_input.resume(width, height, physical.x, physical.y);
+    runtime->cursor_input.restore_focus(physical.x, physical.y);
     runtime->pointer_in_panel = false;
     runtime->last_panel_x = runtime->last_panel_y = -1;
     runtime->last_browser_move_tick = 0;
@@ -1378,8 +1376,8 @@ bool dispatch_ui_message(HWND game_window, unsigned int message, unsigned long l
         if (message == WM_MOUSEMOVE) {
             POINT physical{};
             if (GetCursorPos(&physical) && ScreenToClient(game_window, &physical)) {
+                runtime->cursor_input.system_position(physical.x, physical.y);
                 if (!runtime->cursor_input.relative()) {
-                    runtime->cursor_input.system_position(physical.x, physical.y);
                     if (runtime->panel_resize_edges.load(std::memory_order_acquire)) {
                         const auto mode = runtime->resize_controller.snapshot().mode;
                         if (mode == PanelResizeController::InputMode::absolute) submit_resize_pointer(physical.x, physical.y, mode);

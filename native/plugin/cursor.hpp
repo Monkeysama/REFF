@@ -127,9 +127,22 @@ public:
         centered_ = 0; distance_ = 0; away_since_ = 0;
         if (!was_relative || !centered) cursor.set_position(system_x, system_y);
     }
+    // Alt-Tab 没有关面板。游戏重新锁定前，系统坐标仍可能属于桌面，不能据此丢弃相对模式和虚拟位置。
+    void restore_focus(int system_x, int system_y) {
+        if (relative_) {
+            away_since_ = 0;
+            return;
+        }
+        const auto [width, height] = cursor.bounds();
+        resume(width, height, system_x, system_y);
+    }
     bool relative() const { return relative_; }
     // 系统事件只在自由模式更新位置；回中心引发的 WM_MOUSEMOVE 不得覆盖相对模式坐标。
-    void system_position(int x, int y) { if (!relative_) cursor.set_position(x, y); }
+    void system_position(int x, int y) {
+        if (!relative_) cursor.set_position(x, y);
+        // 两次 Raw Input 之间也可能收到游戏回中的 WM_MOUSEMOVE，此时并未持续解锁。
+        else if (is_centered(x, y)) away_since_ = 0;
+    }
     void raw(int dx, int dy, int system_x, int system_y, std::uint64_t now) {
         if (!dx && !dy) return;
         const auto [width, height] = cursor.bounds();

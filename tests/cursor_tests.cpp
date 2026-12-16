@@ -82,6 +82,31 @@ int main() {
         for (int i = 1; i <= 3; ++i) input.raw(5, 0, 960, 540, i);
         input.resume(1920, 1080, 420, 360);
         require(!input.relative() && input.cursor.position() == std::pair{420, 360}, "reopening an unlocked menu must use the system cursor");
+        // Alt-Tab 切回时系统坐标可能仍在其他窗口，也可能已被游戏移回中心。
+        reff::CursorInput focused;
+        focused.resume(2560, 1440, 1280, 720);
+        focused.raw(520, -240, 1280, 720, 10);
+        focused.raw(2, 1, 1400, 800, 20);
+        focused.restore_focus(350, 200);
+        focused.system_position(350, 200);
+        focused.raw(3, -2, 353, 198, 2000);
+        focused.system_position(1280, 720);
+        require(focused.relative() && focused.cursor.position() == std::pair{1805, 479},
+            "Alt-Tab must preserve the virtual position and apply the first delta before recentering");
+        focused.raw(-2, 1, 1360, 720, 2200);
+        require(focused.relative() && focused.cursor.position() == std::pair{1803, 480},
+            "recenter messages between raw samples must interrupt the unlock timer");
+        focused.restore_focus(1280, 720);
+        require(focused.relative() && focused.cursor.position() == std::pair{1803, 480},
+            "a centered focus sample must not overwrite the virtual position");
+        // 恢复后确实已进入自由菜单时，仍按既有规则重新同步系统坐标。
+        focused.raw(2, 1, 1400, 800, 3000);
+        focused.raw(2, 1, 1410, 810, 3150);
+        require(!focused.relative() && focused.cursor.position() == std::pair{1410, 810},
+            "a sustained unlock after Alt-Tab must return to system coordinates");
+        focused.restore_focus(420, 360);
+        require(!focused.relative() && focused.cursor.position() == std::pair{420, 360},
+            "a free menu must track the system cursor immediately on focus");
         input.begin(1920, 1080, 1919, 500);
         for (int i = 1; i <= 10; ++i) input.raw(10, 0, 1919, 500, i);
         require(!input.relative(), "desktop edge clipping is not game recentering");
