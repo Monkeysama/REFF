@@ -18,15 +18,13 @@ public:
         std::lock_guard lock(mutex_);
         return current_;
     }
-    template<class Send> bool update(int width, int height, Send send) {
+    // 重开时即使尺寸相同也要新代次，尺寸来自当前面板，不能复用上次入队的旧值。
+    template<class Send> bool update(int width, int height, Send send, bool refresh = false) {
+        width = std::clamp(width, 320, frame_max_width);
+        height = std::clamp(height, 240, frame_max_height);
         std::lock_guard lock(mutex_);
-        if (width == current_.width && height == current_.height) return false;
+        if (!refresh && width == current_.width && height == current_.height) return false;
         return publish({width, height, current_.generation + 1}, send);
-    }
-    // 显示恢复时重新确认当前尺寸；不篡改宽高，以新代次要求浏览器交付本轮重排帧。
-    template<class Send> bool refresh(Send send) {
-        std::lock_guard lock(mutex_);
-        return publish({current_.width, current_.height, current_.generation + 1}, send);
     }
 private:
     template<class Send> bool publish(ViewportSnapshot next, Send send) {

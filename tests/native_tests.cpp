@@ -48,9 +48,17 @@ int main() {
         writing = false; observer.join();
         require(coherent && viewport.snapshot().generation == 5001, "concurrent handshake sees whole viewport tuple");
         snapshot = viewport.snapshot();
-        require(viewport.refresh([](auto) { return true; }) && viewport.snapshot().width == snapshot.width &&
+        require(viewport.update(snapshot.width, snapshot.height, [](auto) { return true; }, true) && viewport.snapshot().width == snapshot.width &&
             viewport.snapshot().height == snapshot.height && viewport.snapshot().generation == snapshot.generation + 1,
             "hotkey refresh confirms unchanged size with new generation");
+        // 隐藏期间外框与上次入队的尺寸已不同，恢复时一次发布实际尺寸，不等下一次拖动。
+        require(viewport.update(1072, 1146, [](auto next) { return next.width == 1072 && next.height == 1146; }, true) &&
+            viewport.snapshot().generation == snapshot.generation + 2, "reopen corrects stale viewport dimensions");
+        require(viewport.update(1072, 900, [](auto) { return true; }) && viewport.snapshot().height == 900,
+            "client clipping must reduce the browser viewport");
+        require(viewport.update(3200, 1800, [](auto next) { return next.width == 2560 && next.height == 1440; }) &&
+            !viewport.update(3200, 1800, [](auto) { throw std::runtime_error("duplicate capped viewport"); return true; }),
+            "capped viewport is stable across presents");
         // 默认正式构建接受全部目录目标及通用目标，未测试状态不影响启用；保留实际后端检查。
         for (const auto& entry : reff::game_catalog) {
             const auto profile = reff::game_profile_for(entry.target);

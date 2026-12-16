@@ -353,6 +353,10 @@ private:
         if(generation==viewport_generation && next_width==width && next_height==height)return;
         viewport_generation=generation;
         viewport_in_flight=true;viewport_started=Clock::now();
+        // 同尺寸重开时让 WebView2 真正重新布局。临时宽度只作用于控制器，不改外框、捕获池或共享帧。
+        // 只有下方恢复目标尺寸，且页面按目标宽高绘制本代标记后，才允许发布。
+        if (next_width==width && next_height==height)
+            winrt::check_hresult(controller->put_Bounds({0,0,width-1,height}));
         resize(next_width,next_height);
     }
 

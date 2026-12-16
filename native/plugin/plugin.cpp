@@ -83,7 +83,7 @@ struct Runtime {
     // 握手、窗口输入和 Present 共享完整视口快照，避免旧宽高混入新代次。
     ViewportState viewport;
     std::atomic_uint64_t preview_revision{};
-    std::uint64_t last_viewport_commit_tick{};
+    std::atomic_uint64_t last_viewport_commit_tick{};
     // 面板位置由窗口线程拖动、Present 线程裁剪；只保存客户区坐标，关闭后在本次进程内保留。
     std::atomic_int panel_origin_left{-1}, panel_origin_top{-1};
     std::atomic_bool panel_position_initialized{};
@@ -143,7 +143,6 @@ struct Runtime {
     SettingsStore settings;
     std::atomic_bool settings_save_requested{};
     KeyboardCapture keyboard_capture;
-    std::atomic_bool viewport_reset_requested{};
     // 兼容诊断节点可能来自窗口、IPC 和 Present 线程；原子标志保证每类环境摘要只记录一次。
     std::atomic_bool compatibility_window_logged{}, compatibility_renderer_logged{};
     // 性能日志窗口只由 Present 线程访问；避免每帧写日志，仅按固定间隔输出聚合计数。
@@ -472,8 +471,15 @@ int resize_cursor_mode_at(int x, int y) {
     if (nl||nr) return 1; if (nt||nb) return 2; return 0;
 }
 
-// 声明实时 viewport 提交函数；调整输入线程与释放消息都会调用。
-void commit_viewport_resize(bool force = false);
+// 持有面板几何锁时只提交完整尺寸到非阻塞队列，避免重连与拖动互相覆盖。
+bool publish_panel_viewport(int width, int height, bool refresh = false) {
+    return runtime->viewport.update(width, height, [](const ViewportSnapshot& next) {
+        return runtime->channel.send_priority_latest(next.message());
+    }, refresh);
+}
+
+enum class ViewportCommit { dragging, released, reopen };
+void commit_viewport_resize(ViewportCommit reason);
 
 // W2 根据命中边更新显示矩形，限制最小尺寸；每次调整都会触发受控的浏览器实时重排。
 void update_panel_resize(int x, int y, PanelResizeController::InputMode mode) {
@@ -486,7 +492,7 @@ void update_panel_resize(int x, int y, PanelResizeController::InputMode mode) {
     }
     resize_log("input mode=" + std::to_string(static_cast<int>(mode)) + " x=" + std::to_string(x) + " y=" + std::to_string(y) +
                " rect=" + std::to_string(next.left) + "," + std::to_string(next.top) + "," + std::to_string(next.right) + "," + std::to_string(next.bottom), true);
-    commit_viewport_resize(); request_cursor_sync();
+    commit_viewport_resize(ViewportCommit::dragging); request_cursor_sync();
 }
 
 // 缩放指针的唯一归一化入口；输入消息只提供坐标，几何状态只在此处更新。
@@ -503,19 +509,21 @@ void update_panel_drag(int x, int y) {
     request_cursor_sync();
 }
 
-// 将最新面板尺寸发送给 浏览器；拖动时按 16ms 合并，释放时 force 确保最后一个尺寸立即提交。
-void commit_viewport_resize(bool force) {
-    int width{}, height{};
+// 拖动时按 16ms 合并，松手、重开及宿主重连立即按当前客户区内的面板尺寸提交。
+void commit_viewport_resize(ViewportCommit reason) {
+    const auto now = GetTickCount64();
+    if (reason == ViewportCommit::dragging && now - runtime->last_viewport_commit_tick.load() < 16) return;
+    RECT client{};
+    const auto window = runtime->game_window.load();
+    const bool valid = window && GetClientRect(window, &client) && client.right > 0 && client.bottom > 0;
+    bool sent{};
     {
         std::lock_guard geometry_lock(runtime->panel_geometry_mutex);
-        width = std::clamp(runtime->panel_display_width.load(), 320, frame_max_width);
-        height = std::clamp(runtime->panel_display_height.load(), 240, frame_max_height);
+        const int width = runtime->panel_display_width.load(), height = runtime->panel_display_height.load();
+        sent = publish_panel_viewport(valid ? std::min<int>(width, client.right) : width,
+            valid ? std::min<int>(height, client.bottom) : height, reason == ViewportCommit::reopen);
     }
-    const auto now = GetTickCount64();
-    if (!force && runtime->last_viewport_commit_tick && now - runtime->last_viewport_commit_tick < 16) return;
-    if (runtime->viewport.update(width, height, [](const ViewportSnapshot& next) {
-        return runtime->channel.send_priority_latest(next.message());
-    })) {
+    if (sent) {
         const auto next = runtime->viewport.snapshot();
         resize_log("viewport_send generation=" + std::to_string(next.generation) + " size=" + std::to_string(next.width) + "x" + std::to_string(next.height));
         runtime->last_viewport_commit_tick = now;
@@ -528,7 +536,7 @@ void end_panel_drag() {
     runtime->resize_controller.end();
     runtime->panel_resize_edges=0; runtime->panel_dragging = false; runtime->resize_cursor_mode=0;
     if (was_resize) resize_log("end");
-    if (was_resize && runtime->connected.load()) commit_viewport_resize(true);
+    if (was_resize && runtime->connected.load()) commit_viewport_resize(ViewportCommit::released);
     if (was_dragging && runtime->settings.remember_geometry()) {
         RECT client{};
         const auto window = runtime->game_window.load();
@@ -565,9 +573,7 @@ void set_visible(bool visible) {
     if (visible) runtime->start_requested = true;
     if (runtime->connected) {
         // 快捷键重开不仅恢复显隐，还以新代次重新确认尺寸；优先队列保证重排不被普通输入拖延。
-        if (visible) runtime->viewport.refresh([](const ViewportSnapshot& next) {
-            return runtime->channel.send_priority_latest(next.message());
-        });
+        if (visible) commit_viewport_resize(ViewportCommit::reopen);
         runtime->channel.send({{"type", "visible"}, {"value", visible}});
     }
     request_cursor_sync();
@@ -773,7 +779,6 @@ bool handle_settings_request(const Json& request) {
             runtime->panel_origin_left = runtime->panel_origin_top = -1;
             runtime->panel_display_width = panel_width; runtime->panel_display_height = panel_height;
             runtime->panel_position_initialized = false;
-            runtime->viewport_reset_requested = true;
             request_cursor_sync();
         }
         auto settings = runtime->settings.snapshot();
@@ -811,8 +816,8 @@ void receive(Json value) {
             runtime->connected = true;
             { std::lock_guard lock(runtime->panel_geometry_mutex); runtime->window_regions = {}; }
             compatibility_log("host handshake=ok protocol=" + std::to_string(protocol_version));
-            // 新宿主从默认视口启动，必须重新发送保留的窗口尺寸与代次。
-            runtime->channel.send(runtime->viewport.snapshot().message());
+            // 空闲回收后快捷键可能早于握手，必须在这里重新读取面板并确认尺寸。
+            commit_viewport_resize(ViewportCommit::reopen);
             request_cursor_sync();
             runtime->channel.send({{"type", "ready"}, {"ready", runtime->ready.load()}, {"epoch", runtime->epoch.load()}});
             runtime->channel.send({{"type", "visible"}, {"value", runtime->visible.load()}}); return;
@@ -1140,7 +1145,6 @@ void on_present() {
     if (!GetClientRect(runtime->renderer.window(), &client) || client.right <= 0 || client.bottom <= 0) return;
     const std::pair client_size{int(client.right), int(client.bottom)};
     RECT rect{};
-    bool geometry_initialized = false;
     {
     std::lock_guard geometry_lock(runtime->panel_geometry_mutex);
     // 拖动可能与首个 Present 并发发生；此时禁止初始化分支把输入线程刚写入的位置覆盖为居中位置。
@@ -1151,7 +1155,6 @@ void on_present() {
         runtime->panel_origin_left = rect.left; runtime->panel_origin_top = rect.top;
         runtime->panel_display_width = rect.right - rect.left; runtime->panel_display_height = rect.bottom - rect.top;
         runtime->panel_position_initialized.store(true, std::memory_order_release);
-        geometry_initialized = true;
     } else {
         const auto requested_origin = std::pair{runtime->panel_origin_left.load(), runtime->panel_origin_top.load()};
         // 客户区限制外框尺寸，位置留到合成器完成网页拟合后再限制。
@@ -1159,12 +1162,9 @@ void on_present() {
         const int ph=std::clamp(runtime->panel_display_height.load(), 1, std::max(1, client_size.second));
         rect={requested_origin.first, requested_origin.second, requested_origin.first+pw, requested_origin.second+ph};
     }
-    }
-    // 首次恢复保存几何后，显示矩形已经变化但浏览器仍可能处于默认 viewport；
-    // 通过窗口线程消息提交一次强制同步，确保页面首帧按实际尺寸布局。
-    if (geometry_initialized) {
-        runtime->viewport_reset_requested.store(true, std::memory_order_release);
-        request_cursor_sync();
+    // 初始化、交换链重建或客户区变化都可能改变实际外框。拖动期间保留窗口线程的节流。
+    if (!runtime->panel_resize_edges.load())
+        publish_panel_viewport(rect.right - rect.left, rect.bottom - rect.top);
     }
     std::pair<int, int> cursor_position;
     {
@@ -1255,7 +1255,6 @@ bool dispatch_ui_message(HWND game_window, unsigned int message, unsigned long l
     if (runtime->cursor_sync_message && message == runtime->cursor_sync_message) {
         runtime->cursor_sync_pending = false;
         restore_after_focus(game_window);
-        if (runtime->viewport_reset_requested.exchange(false)) commit_viewport_resize(true);
         sync_cursor(game_window);
         if (!runtime->panel_resize_edges) dispatch_virtual_cursor_move(0, runtime->pointer_remap_requested.exchange(false));
         return false;

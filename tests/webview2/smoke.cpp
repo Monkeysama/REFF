@@ -91,7 +91,8 @@ int wmain(int argc,wchar_t** argv) {
         // 用真实宿主重放同代冲突、迟到握手及隐藏后重开；任何旧尺寸都不能覆盖已接收的代次。
         std::uint64_t reopen_generation = phase_count;
         report["reopenViewport"] = Json::array();
-        for (const auto expected : {std::pair{1700,1025}, std::pair{960,640}, std::pair{1458,818}}) {
+        for (const auto expected : {std::pair{1700,1025}, std::pair{960,640}, std::pair{1458,818},
+                                    std::pair{1072,1146}, std::pair{1072,1146}}) {
             ++reopen_generation;
             channel.send({{"type","visible"},{"value",false}});
             channel.send({{"type","viewport"},{"width",expected.first},{"height",expected.second},{"generation",reopen_generation}});
@@ -104,6 +105,11 @@ int wmain(int argc,wchar_t** argv) {
                 if (frame.read(pixels,sequence,width,height,generation) && generation == reopen_generation) {
                     if (width != expected.first || height != expected.second)
                         throw std::runtime_error("same-generation conflict replaced reopened viewport");
+                    // 固定测试块占 [16,96)，重开不能只对上帧尺寸却把整页放大、缩小或模糊。
+                    const auto alpha = [&](int x, int y) { return pixels[(y*width+x)*4+3]; };
+                    if (alpha(15,32) || alpha(16,32)!=255 || alpha(95,32)!=255 || alpha(96,32) ||
+                        alpha(32,15) || alpha(32,16)!=255 || alpha(32,95)!=255 || alpha(32,96))
+                        throw std::runtime_error("reopened viewport scaled or blurred the web content");
                     if (!first_correct) {
                         first_correct = GetTickCount64();
                         // 再次覆盖已完成而非仅待办视口，验证两种状态的冲突均被拒绝。

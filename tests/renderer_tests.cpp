@@ -137,6 +137,15 @@ int main(int argc, char** argv) {
                 !panel.hit_test(84,expected_top+56,x,y) || x!=120 || y!=112)
                 throw std::runtime_error("Full-height panel must move within its visible vertical space and preserve hit testing");
         }
-        renderer.reset(); DestroyWindow(window); return 0;
+        // 985 / float(985 / 810) 略小于 810，按比例截断会让原尺寸网页少画一行并模糊整页。
+        std::vector<unsigned char> page(985*810*4, 255);
+        if (!frame.write(page.data(),985,810,2) ||
+            !renderer.draw(frame,{0,0},false,{width,height},{16,20},{16,20,1001,830},0,2))
+            throw std::runtime_error("Native-size frame draw failed");
+        const auto exact=renderer.displayed_panel();
+        renderer.reset();
+        if (exact.right-exact.left!=985 || exact.bottom-exact.top!=810)
+            throw std::runtime_error("Native-size web pixels must not be resampled");
+        DestroyWindow(window); return 0;
     } catch (const std::exception& error) { if(window) DestroyWindow(window); std::cerr<<error.what()<<'\n'; return 1; }
 }

@@ -243,7 +243,10 @@ bool Renderer::draw(SharedFrame& frame, std::pair<int, int> cursor_position, boo
         else displayed_content_aspect_ += (target_content_aspect_ - displayed_content_aspect_) * 0.22f;
         const float panel_aspect = float(target_width) / std::max<LONG>(1, target_height);
         LONG fitted_width{}, fitted_height{};
-        if (panel_aspect > displayed_content_aspect_) {
+        // 重排完成后按原像素绘制，避免宽高比浮点往返再截断导致整页少一行。
+        if (!panel_resizing && target_width == LONG(frame_width_) && target_height == LONG(frame_height_)) {
+            fitted_width = target_width; fitted_height = target_height;
+        } else if (panel_aspect > displayed_content_aspect_) {
             fitted_height = target_height; fitted_width = std::max<LONG>(1, LONG(target_height * displayed_content_aspect_));
         } else {
             fitted_width = target_width; fitted_height = std::max<LONG>(1, LONG(target_width / std::max(0.01f, displayed_content_aspect_)));
