@@ -104,6 +104,10 @@ h2 { margin: 0 0 18px; font-size: calc(16px * var(--reff-text-scale)); font-weig
 .color-grid label { height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 0 11px; border: 1px solid var(--reff-border); border-radius: 5px; background: color-mix(in srgb, var(--reff-card) 78%, transparent); color: var(--reff-muted); font-size: 12px; }
 .setting-row :deep(.el-slider) { width: 100%; }
 output { color: var(--reff-muted); font-size: calc(12px * var(--reff-text-scale)); text-align: right; }
+@supports not (color: color-mix(in srgb, black, white)) {
+  .preset-button, .color-grid label { background: var(--reff-card); }
+  .preset-button:hover, .preset-button.active { background: var(--el-color-primary-light-9); }
+}
 @media (max-width: 720px) {
   .preset-grid { grid-template-columns: repeat(2, minmax(92px, 1fr)); }
   .color-grid { grid-template-columns: 1fr; }

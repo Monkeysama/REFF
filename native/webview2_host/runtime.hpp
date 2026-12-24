@@ -19,6 +19,7 @@ public:
                 std::filesystem::path assets,std::filesystem::path manifests,std::string game);
     void dispatch(const Json& message);
     void tick();
+    bool uses_legacy_frame_resources() const { return legacy_web_!=nullptr; }
     void suspend_input();
     void close();
     void viewport(int width,int height,std::uint64_t generation);
@@ -38,6 +39,9 @@ private:
     void completed(const std::shared_ptr<Document>& document,ICoreWebView2NavigationCompletedEventArgs* args);
     void message(const std::shared_ptr<Document>& document,ICoreWebView2WebMessageReceivedEventArgs* args);
     void post(const std::shared_ptr<Document>& document,Json value);
+    struct Resource { int status=403; std::string content,headers; };
+    Resource load_resource(const std::string& url,const std::string& method);
+    void legacy_frame_resources();
     void resource(ICoreWebView2WebResourceRequestedEventArgs* args);
     void guard(const std::function<void()>& action) noexcept;
     bool preview_query(const std::shared_ptr<Document>& document,const Json& request,const std::shared_ptr<HostServices::Reply>& reply);
@@ -50,6 +54,7 @@ private:
     int preview_width_{},preview_height_{};
     std::uint64_t preview_generation_{};
     Microsoft::WRL::ComPtr<ICoreWebView2> web_;
+    Microsoft::WRL::ComPtr<ICoreWebView2_11> legacy_web_;
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> environment_;
     std::vector<std::shared_ptr<Document>> documents_;
     std::string session_,game_;

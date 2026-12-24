@@ -23,4 +23,5 @@
 - 面板拖动按拟合后的网页画面限制位置。只包含缩放留白的外框可以越过客户区边缘，保存及恢复允许这样的外框坐标，避免外框占满客户区后锁住单轴移动。
 - v1.0.6 的鼠标命中和无边框标题栏上下拖动已由用户在《怪物猎人：荒野》中复测通过（2026-11-22，修复提交 `397ae79`）。
 - 面板保持打开时的 Alt-Tab 与快捷键重开需要区分。恢复焦点时系统坐标可能仍在桌面，直接重建输入源会丢失相对模式和虚拟位置。保留已建立的相对模式，重新计时判断解锁，快捷键重开仍按当时的系统位置判断。
-- WebView2 运行时检测和 IPC 握手成功后，仍可能因缺少必需接口而在首帧前退出。v1.0.6 的现场日志在 Runtime 110 上记录到 `development-mode` 后报 `0x80004002`。v1.0.6–1.0.7 注册资源过滤器需要 [Runtime 122 对应的 ICoreWebView2_22](https://learn.microsoft.com/en-us/microsoft-edge/webview2/release-notes/sdk/1-0-2365-46)。遇到此类日志优先核对宿主实际加载的 Runtime 并更新 Evergreen。122 只说明该接口的引入版本，未验证为整个 REFF 的最低兼容版本。
+- v1.0.6–1.0.7 在 Runtime 110 上可通过检测和 IPC 握手，但因缺少 [ICoreWebView2_22](https://learn.microsoft.com/en-us/microsoft-edge/webview2/release-notes/sdk/1-0-2365-46) 在 `development-mode` 后报 `0x80004002`。后续兼容实现保留跨源隔离，旧过滤器只能加载入口，子资源由宿主 CDP 会话接管。核对摘要的 `runtime` 与 `legacyFrameResources`，不要仅凭检测成功判断可用。
+- 独立宿主已在微软 x64 Runtime 110.0.1587.57 上运行未修改的 Vue、React、HTML 示例及 AVM 5.1.2、WDS 1.3.2 前端（后两者使用模拟 Lua 数据）。不等同于游戏内验收或确认最低版本。复测可用微软更新目录包 `72db134b-dd5a-4e6d-adda-0c36c175a655` 解出的版本目录，无需降级系统。110 在 125% DPI 下仅设置 Controller3 仍可能首帧超时，CSS zoom 后 DOMRect 也不含实际缩放，回归应保留非 100% DPI 和连续缩放测试。

@@ -27,13 +27,17 @@
     if(args.action==='show')document.getElementById('slot').style.display='block';
     if(args.action==='opacity')document.getElementById('slot').style.opacity='.5';
     if(args.action==='rotate')document.getElementById('slot').style.rotate='10deg';
+    if(args.action==='mask')document.getElementById('slot').style.webkitMaskImage='linear-gradient(black, transparent)';
     if(args.action==='round')document.getElementById('scroll').style.borderRadius='16px';
-    if(args.action==='restore'){document.getElementById('slot').style.opacity='1';document.getElementById('slot').style.rotate='none';document.getElementById('scroll').style.borderRadius='0';}
+    if(args.action==='restore'){document.getElementById('slot').style.opacity='1';document.getElementById('slot').style.rotate='none';document.getElementById('slot').style.webkitMaskImage='none';document.getElementById('scroll').style.borderRadius='0';}
     if(args.action==='remove')slot.dispose();
     await pause(240);
     const target=document.getElementById('slot'),r=target?.getBoundingClientRect(),sc=document.getElementById('scroll')?.getBoundingClientRect();
     const clip=r&&sc?[Math.max(r.left,sc.left),Math.max(r.top,sc.top),Math.min(r.right,sc.right)-Math.max(r.left,sc.left),Math.min(r.bottom,sc.bottom)-Math.max(r.top,sc.top)]:[];
-    parent.postMessage({type:'preview-test-reply',id:args.id,pageId:(await call('ui.identity')).pageId,rect:r?box(r):[],clip,viewportWidth:innerWidth,viewportHeight:innerHeight},'*');
+    // 夹具滚动容器固定宽 240px，zoom 后必须覆盖 300 个视口像素。旧版 DOMRect 仍报告 240。
+    const ratio=sc&&document.body.style.zoom==='1.25'?300/sc.width:1;
+    const pixels=values=>values.map(v=>v*ratio);
+    parent.postMessage({type:'preview-test-reply',id:args.id,pageId:(await call('ui.identity')).pageId,rect:r?pixels(box(r)):[],clip:pixels(clip),viewportWidth:innerWidth,viewportHeight:innerHeight},'*');
    }catch(error){parent.postMessage({type:'preview-test-reply',id:event.data.id,error:String(error)},'*');}
   });
   parent.postMessage({type:'preview-test-ready',pageId:(await call('ui.identity')).pageId},'*');return;
@@ -80,7 +84,7 @@
 
   const duplicate={slotId:'portrait',rect:[100,180,100,100],clip:[100,180,100,100]};
   await call('ui.preview.present',{pageId:data.pageId,viewportWidth:innerWidth,viewportHeight:innerHeight,paint:[0,0,1],layoutToken:1,slots:[duplicate,duplicate]}).then(()=>{throw Error('overlapping slots accepted');},e=>check(e.code==='OVERLAPPING_SLOTS','overlap rejected'));
-  for(const unsupported of ['opacity','rotate','round']){await child(unsupported);await capture(null);data=await child('restore');await capture(data);}
+  for(const unsupported of ['opacity','rotate','mask','round']){await child(unsupported);await capture(null);data=await child('restore');await capture(data);}
   // 全局圆角可保留；只有实际进入 Shell 曲线角区的槽位才停画，不能把 iframe 整体当作槽位。
   await child('corner');await capture(null);
   data=await child('uncorner');await capture(data);

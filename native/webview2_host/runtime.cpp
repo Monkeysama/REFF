@@ -1,6 +1,7 @@
 #include "runtime.hpp"
 #include "embedded.hpp"
 #include <shlwapi.h>
+#include <wincrypt.h>
 #include <fstream>
 #include <iterator>
 #include <winrt/base.h>
@@ -130,9 +131,16 @@ void WebViewRuntime::attach(ICoreWebView2* web,ICoreWebView2Environment* environ
         [](ICoreWebView2*,auto* args)->HRESULT{return args->put_Handled(TRUE);}).Get(),&token));
     winrt::check_hresult(web_->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>(
         [](ICoreWebView2*,auto* args)->HRESULT{return args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);}).Get(),&token));
-    ComPtr<ICoreWebView2_22> web22;winrt::check_hresult(web_.As(&web22));
-    winrt::check_hresult(web22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*",
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL));
+    ComPtr<ICoreWebView2_22> web22;
+    const auto filter_probe=web_.As(&web22);
+    if(filter_probe==E_NOINTERFACE){
+        winrt::check_hresult(web_->AddWebResourceRequestedFilter(L"*",COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL));
+        legacy_frame_resources();
+    }else{
+        winrt::check_hresult(filter_probe);
+        winrt::check_hresult(web22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*",
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL));
+    }
     winrt::check_hresult(web_->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
         [this](ICoreWebView2*,auto* args)->HRESULT{guard([&]{resource(args);});return S_OK;}).Get(),&token));
     // 仅独立夹具启用浏览器错误诊断，不在正常运行时记录控制台或用户输入。
@@ -219,12 +227,10 @@ void WebViewRuntime::message(const std::shared_ptr<Document>& doc,ICoreWebView2W
     doc->services.query(value["request"].dump(),std::move(reply));
 }
 // 官方资源直接读取 EXE；插件仍受原来的磁盘根/重解析点边界约束，外部 URL 不送往网络。
-void WebViewRuntime::resource(ICoreWebView2WebResourceRequestedEventArgs* args){
-    ComPtr<ICoreWebView2WebResourceRequest> request;winrt::check_hresult(args->get_Request(&request));
-    LPWSTR raw{};winrt::check_hresult(request->get_Uri(&raw));const auto url=take(raw);
-    LPWSTR method_raw{};winrt::check_hresult(request->get_Method(&method_raw));const auto method=take(method_raw);
+WebViewRuntime::Resource WebViewRuntime::load_resource(const std::string& url,const std::string& method){
     const auto& routes=documents_.front()->services;const auto route=routes.route_for_url(url);
-    int status=403;std::string content,headers="Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n";
+    Resource result;auto& [status,content,headers]=result;
+    headers="Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n";
     if(method=="GET"&&route&&route->shell&&!(self_test&&test_disk_shell)){
         if(const auto bytes=embedded_resource(route->relative_path)){
             content.assign(*bytes);status=200;headers+="Content-Type: "+mime(route->relative_path)+"\r\n";
@@ -240,12 +246,71 @@ void WebViewRuntime::resource(ICoreWebView2WebResourceRequestedEventArgs* args){
         if(shell&&route->relative_path.starts_with("shared/"))headers+="Access-Control-Allow-Origin: *\r\n";
     }
     if(status!=200)content="Resource denied";
+    if(self_test&&send)send({{"type","test_diagnostic"},{"url",url},{"status",status}});
+    return result;
+}
+// 旧版 CDP 的 Fetch.fulfillRequest 要求以 Base64 传送二进制正文。
+static std::string base64(const std::string& content){
+    if(content.empty())return {};
+    DWORD length=static_cast<DWORD>((content.size()+2)/3*4+1);
+    std::string encoded(length,'\0');
+    winrt::check_bool(CryptBinaryToStringA(reinterpret_cast<const BYTE*>(content.data()),static_cast<DWORD>(content.size()),
+        CRYPT_STRING_BASE64|CRYPT_STRING_NOCRLF,encoded.data(),&length));
+    encoded.resize(length);return encoded;
+}
+// 旧过滤器只收到主页面与跨源 iframe 的入口。STA 在子目标运行前接管子资源，沿用同一资源路由和响应头。
+void WebViewRuntime::legacy_frame_resources(){
+    winrt::check_hresult(web_.As(&legacy_web_));
+    EventRegistrationToken token{};
+    ComPtr<ICoreWebView2DevToolsProtocolEventReceiver> attached,paused;
+    winrt::check_hresult(web_->GetDevToolsProtocolEventReceiver(L"Target.attachedToTarget",&attached));
+    winrt::check_hresult(web_->GetDevToolsProtocolEventReceiver(L"Fetch.requestPaused",&paused));
+    using Handler=ICoreWebView2DevToolsProtocolEventReceivedEventHandler;
+    winrt::check_hresult(attached->add_DevToolsProtocolEventReceived(Callback<Handler>(
+        [this](auto*,auto* args)->HRESULT{guard([&]{
+            LPWSTR raw{};winrt::check_hresult(args->get_ParameterObjectAsJson(&raw));
+            const auto target=Json::parse(take(raw));
+            const auto session=widen(target.at("sessionId").get<std::string>());
+            if(target.at("targetInfo").at("type")=="iframe")
+                winrt::check_hresult(legacy_web_->CallDevToolsProtocolMethodForSession(session.c_str(),L"Fetch.enable",L"{}",nullptr));
+            winrt::check_hresult(legacy_web_->CallDevToolsProtocolMethodForSession(session.c_str(),L"Runtime.runIfWaitingForDebugger",L"{}",nullptr));
+        });return S_OK;}).Get(),&token));
+    winrt::check_hresult(paused->add_DevToolsProtocolEventReceived(Callback<Handler>(
+        [this](auto*,ICoreWebView2DevToolsProtocolEventReceivedEventArgs* args)->HRESULT{guard([&]{
+            ComPtr<ICoreWebView2DevToolsProtocolEventReceivedEventArgs2> args2;
+            winrt::check_hresult(args->QueryInterface(IID_PPV_ARGS(&args2)));
+            LPWSTR id{};winrt::check_hresult(args2->get_SessionId(&id));
+            const std::wstring session=id?id:L"";CoTaskMemFree(id);
+            LPWSTR raw{};
+            winrt::check_hresult(args->get_ParameterObjectAsJson(&raw));
+            const auto event=Json::parse(take(raw));
+            const auto& request=event.at("request");
+            const auto response=load_resource(request.at("url"),request.at("method"));
+            Json headers=Json::array();
+            std::string_view lines=response.headers;
+            while(!lines.empty()){
+                auto end=lines.find("\r\n"),colon=lines.find(": ");
+                headers.push_back({{"name",lines.substr(0,colon)},{"value",lines.substr(colon+2,end-colon-2)}});
+                lines.remove_prefix(end+2);
+            }
+            const Json reply={{"requestId",event.at("requestId")},{"responseCode",response.status},
+                {"responseHeaders",headers},{"body",base64(response.content)}};
+            winrt::check_hresult(legacy_web_->CallDevToolsProtocolMethodForSession(session.c_str(),L"Fetch.fulfillRequest",widen(reply.dump()).c_str(),nullptr));
+        });return S_OK;}).Get(),&token));
+    winrt::check_hresult(web_->CallDevToolsProtocolMethod(L"Target.setAutoAttach",
+        LR"({"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true})",nullptr));
+}
+// 主页面和新版 Runtime 的所有子资源通过 WebView2 原生回调返回。
+void WebViewRuntime::resource(ICoreWebView2WebResourceRequestedEventArgs* args){
+    ComPtr<ICoreWebView2WebResourceRequest> request;winrt::check_hresult(args->get_Request(&request));
+    LPWSTR raw{};winrt::check_hresult(request->get_Uri(&raw));const auto url=take(raw);
+    LPWSTR method_raw{};winrt::check_hresult(request->get_Method(&method_raw));const auto method=take(method_raw);
+    auto [status,content,headers]=load_resource(url,method);
     ComPtr<IStream> stream;stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(content.data()),static_cast<UINT>(content.size())));
     if(!stream)throw std::runtime_error("resource stream allocation failed");
     ComPtr<ICoreWebView2WebResourceResponse> response;
     winrt::check_hresult(environment_->CreateWebResourceResponse(stream.Get(),status,status==200?L"OK":L"Forbidden",widen(headers).c_str(),&response));
     winrt::check_hresult(args->put_Response(response.Get()));
-    if(self_test&&send)send({{"type","test_diagnostic"},{"url",url},{"status",status}});
 }
 void WebViewRuntime::dispatch(const Json& message){
     if(message.value("type",std::string{})=="visible"&&!message.value("value",false))clear_previews();
@@ -264,5 +329,5 @@ void WebViewRuntime::suspend_input(){
 void WebViewRuntime::tick(){for(const auto& doc:documents_)doc->services.tick();
     std::erase_if(documents_,[](const auto& doc){return doc->dead&&doc->services.counts()["subscriptionCleanup"]==0;});}
 void WebViewRuntime::close(){if(closed_)return;for(auto& doc:documents_){doc->ticket.clear();doc->services.release_page();}closed_=true;
-    documents_.clear();web_.Reset();environment_.Reset();}
+    documents_.clear();legacy_web_.Reset();web_.Reset();environment_.Reset();}
 }

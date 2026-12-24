@@ -39,5 +39,11 @@ h2 { margin: 0 0 14px; font-size: calc(16px * var(--reff-text-scale)); font-weig
 .plugin-tags :deep(.el-tag) { color: var(--reff-text); border-color: var(--reff-border); background: color-mix(in srgb, var(--reff-card) 76%, transparent); }
 .plugin-tags :deep(.el-tag--success) { color: var(--reff-accent-strong); border-color: color-mix(in srgb, var(--reff-accent) 62%, var(--reff-border)); background: color-mix(in srgb, var(--reff-accent) 14%, var(--reff-card)); }
 .official-row { border-top: 1px solid color-mix(in srgb, var(--reff-border) 64%, transparent); }
+@supports not (color: color-mix(in srgb, black, white)) {
+  .plugin-row { border-bottom: 1px solid var(--reff-border); }
+  .official-row { border-top: 1px solid var(--reff-border); }
+  .plugin-tags :deep(.el-tag) { background: var(--reff-card); }
+  .plugin-tags :deep(.el-tag--success) { background: var(--el-color-primary-light-9); }
+}
 .empty { padding: 20px 0; color: var(--reff-muted); font-size: calc(13px * var(--reff-text-scale)); }
 </style>

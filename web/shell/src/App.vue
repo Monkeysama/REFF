@@ -569,7 +569,12 @@ nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .chrome-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; padding: 0; background: transparent; color: var(--reff-muted); border: 0; border-radius: 4px; }
 .chrome-button:hover { color: var(--reff-text); background: color-mix(in srgb, var(--reff-text) 8%, transparent); }
 .chrome-button:active { background: color-mix(in srgb, var(--reff-text) 14%, transparent); }
-.chrome-icon { display: inline-flex; align-items: center; justify-content: center; font-size: 18px; }
+@supports not (color: color-mix(in srgb, black, white)) {
+  .reff-shell :deep(.el-menu-item:hover), .reff-shell :deep(.el-menu-item.is-active), .chrome-button:hover { background: var(--reff-raised); }
+  .chrome-button:active { background: var(--reff-border); }
+}
+/* 点击时会替换箭头 SVG。让按钮持续接收鼠标，避免旧版 WebView2 丢失 mouseleave。 */
+.chrome-icon { display: inline-flex; align-items: center; justify-content: center; font-size: 18px; pointer-events: none; }
 .chrome-icon :deep(svg) { width: 1em; height: 1em; fill: currentColor; }
 /* 自动隐藏的外壳浮在正文上方，不占用插件空间；隐藏时仅边缘提示接收输入。 */
 .sidebar-collapsed .sidebar-chrome { position: absolute; z-index: 30; inset: 0 auto 0 0; width: 12px; max-width: 85%; }
@@ -600,6 +605,13 @@ nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 /* 只让预览正文透出 Native；留白仍属于公共外壳，按当前配置保持背景与透明度。 */
 .workspace-content.preview-content { background: transparent; backdrop-filter: none; box-shadow: inset 0 0 0 var(--plugin-padding) rgb(var(--reff-bg-rgb) / var(--reff-panel-opacity)); }
 .workspace-content.plugin-content { padding: var(--plugin-padding); }
+/* 旧 WebView2 从透明预览切回普通页面时可能漏画带模糊的留白，分开绘制内容和内边距。 */
+@supports not (mask-image: none) {
+  .workspace-content.plugin-content:not(.preview-content) {
+    background-clip: content-box;
+    box-shadow: inset 0 0 0 var(--plugin-padding) rgb(var(--reff-bg-rgb) / var(--reff-panel-opacity));
+  }
+}
 .workspace-content > * { flex-shrink: 0; }
 .isolated-host { flex: 1; width: 100%; min-width: 0; min-height: 0; display: flex; }
 .isolated-host iframe { display: block; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; border: 0; background: transparent; }

@@ -17,7 +17,7 @@ target_include_directories(reff-webview2-host PRIVATE "${CMAKE_CURRENT_SOURCE_DI
 target_compile_definitions(reff-webview2-host PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(reff-webview2-host PRIVATE /utf-8 /EHsc /W4)
 target_link_libraries(reff-webview2-host PRIVATE "${WEBVIEW2_ROOT}/build/native/x64/WebView2LoaderStatic.lib"
-  windowsapp d3d11 dxgi user32 ole32 shlwapi version shell32 CoreMessaging advapi32)
+  windowsapp d3d11 dxgi user32 ole32 shlwapi version shell32 CoreMessaging advapi32 crypt32)
 include("${CMAKE_CURRENT_SOURCE_DIR}/embed_resources.cmake")
 
 if(BUILD_TESTING)

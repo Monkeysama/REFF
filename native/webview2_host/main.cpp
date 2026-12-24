@@ -92,6 +92,10 @@ public:
         report["runtimeDetectionHresult"] = static_cast<long>(detected);
         if (FAILED(detected) || detected_version.empty()) throw std::runtime_error("Stable WebView2 Runtime missing; install Evergreen Runtime from the runtimeDownload URL");
         check_runtime(detected_version);
+        // 110 在 125% DPI 下即使设置 Controller3 仍可能保留系统缩放，导致首帧尺寸无法确认。
+        // 只对旧资源接口所在的版本段设置进程缩放，新版继续使用控制器的物理像素设置。
+        if(std::wcstoul(detected_version.c_str(),nullptr,10)<122)
+            winrt::check_hresult(options->put_AdditionalBrowserArguments(L"--force-device-scale-factor=1"));
         if (!capture::GraphicsCaptureSession::IsSupported()) throw std::runtime_error("GraphicsCapture unsupported");
         using winrt::Windows::Foundation::Metadata::ApiInformation;
         if(!ApiInformation::IsMethodPresent(L"Windows.Graphics.Capture.GraphicsCaptureItem",L"CreateFromVisual") ||
@@ -211,6 +215,7 @@ public:
         runtime->dev_enabled=reff::development_enabled(cache_root.parent_path().parent_path());
         event("development-mode",{{"enabled",runtime->dev_enabled}});
         runtime->attach(web.Get(),environment.Get(),reff::narrow(game_session),assets,manifests,game);
+        report["legacyFrameResources"]=runtime->uses_legacy_frame_resources();
         // 环境异步创建期间 IPC 已可能就绪；新 Runtime 必须继承最新脚本代次，避免丢失首次 ready。
         if(!runtime_ready.is_null())runtime->dispatch(runtime_ready);
         web->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
@@ -375,7 +380,7 @@ private:
         web->ExecuteScript(reff::widen(code).c_str(),nullptr);
     }
 
-    // CDP 仅由原生可信输入调用；网页不获得调试协议能力。用于真实 DOM 编辑和组合文本。
+    // 输入队列只处理原生输入的 DOM 编辑和组合文本，网页不获得调试协议能力。
     void cdp(const wchar_t* method,const json& args,std::function<void()> done={}) {
         protocol_calls.push_back({method,args.dump(),std::move(done)});
         pump_cdp();
