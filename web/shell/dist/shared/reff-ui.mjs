@@ -22271,7 +22271,7 @@ async function l5(e, t, n) {
     }), s.elements.size || s.stop());
   } };
 }
-const u5 = "1.0.7", c5 = { "zh-CN": qI, "en-US": Nh }, ZI = [
+const u5 = "1.0.8", c5 = { "zh-CN": qI, "en-US": Nh }, ZI = [
   kS,
   SO,
   Ws,

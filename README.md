@@ -1,5 +1,7 @@
 # REFF — REFramework Web UI Runtime
 
+**简体中文** · [English](README.en.md)
+
 REFF 是面向 REFramework 插件的游戏内 Web UI 运行时，支持 Vue、React 和原生 HTML，并通过受控接口连接 Lua 与游戏功能。
 
 REFF 是 REFramework 的扩展，不替换或修改 REFramework 原有菜单和功能。插件可以选择继续使用原生 UI，也可以声明使用 REFF 接管自己的界面。
@@ -13,9 +15,13 @@ REFF 是 REFramework 的扩展，不替换或修改 REFramework 原有菜单和�
 
 ## 支持范围
 
-v1.0.7 正式版默认面向全部 RE Engine 游戏，统一使用一个核心包；游戏须已接入 REFramework，并以 **D3D12** 运行。未列出的 REFramework 目标使用通用档案。D3D11 绘制后端尚未实现。
+- **系统**　Windows 10 22H2（内部版本 19045）或更新版本，x64。
+- **浏览器运行时**　Microsoft WebView2 Evergreen 稳定版 **105 或更高版本**。推荐保持最新版，无需降级。独立宿主实测通过的最早版本为 **105.0.1343.25**，104 及更早版本不受支持。
+- **插件**　已有插件的目录、清单、Lua 和 Web SDK 接口保持不变。使用新版浏览器专属功能的插件可能需要更高版本。
 
-| 游戏 | 状态 |
+v1.0.8 正式版默认面向全部 RE Engine 游戏，统一使用一个核心包；游戏须已接入 REFramework，并以 **D3D12** 运行。未列出的 REFramework 目标使用通用档案。D3D11 绘制后端尚未实现。
+
+| 游戏 | 历史游戏内测试 |
 | --- | --- |
 | Monster Hunter Wilds | 已经测试 |
 | Monster Hunter Rise | 已经测试 |
@@ -27,11 +33,11 @@ v1.0.7 正式版默认面向全部 RE Engine 游戏，统一使用一个核心�
 
 先安装对应游戏的 [REFramework](https://github.com/praydog/REFramework)，使用 Windows 10 22H2 或更新系统，并以 **D3D12** 运行游戏。
 
-1. 从 [Releases](https://github.com/Monkeysama/REFF/releases/latest) 下载 `REFF-1.0.7.zip`。
+1. 从 [Releases](https://github.com/Monkeysama/REFF/releases/latest) 下载 `REFF-1.0.8.zip`。
 2. 退出游戏，把包内的 `reframework` 文件夹解压到游戏根目录，与已有文件夹合并，提示时覆盖同名 REFF 文件。
 3. 启动游戏，关闭 REFramework 原生菜单，按 **Home** 打开 REFF；按 **Home** 或 **Esc** 关闭。已有用户保存的快捷键会保留，可在 REFF 设置中修改。
 
-通常无需额外安装 WebView2。Windows 11 已预装，绝大多数 Windows 10 设备也已安装，REFF 会直接使用系统共享的运行时。只有日志提示运行时缺失或版本过旧时，才需要从 [Microsoft 官方页面](https://developer.microsoft.com/microsoft-edge/webview2/) 安装或更新 **WebView2 Evergreen Runtime**。
+REFF 直接使用系统共享的 WebView2。若面板无法打开，查看 `reframework/data/REFF/log/webview2/summary.json` 中的 `runtime` 和 `minimumRuntime`。运行时缺失或低于 105 时，从 [Microsoft 官方页面](https://developer.microsoft.com/microsoft-edge/webview2/) 安装或更新 **WebView2 Evergreen Runtime**。
 
 ## 调整工作区
 

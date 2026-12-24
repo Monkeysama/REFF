@@ -1,5 +1,17 @@
 # 更新日志
 
+## v1.0.8 — 2026-12-25
+
+- REFF 现支持 **WebView2 Evergreen 稳定版 105 及以上**。独立宿主实测通过的最早版本为 **105.0.1343.25**。建议保持最新版，无需降级。104 及更早版本会在创建浏览器前停止，并在日志中提示更新。
+- 修复旧版运行时下插件资源无法加载、高 DPI 下首帧超时及原生预览缩放错位的问题。保留插件页面隔离、`reff://` 资源地址、清单和 Lua/SDK 接口，现有插件无需迁移。
+- 新增 [English README](https://github.com/Monkeysama/REFF/blob/v1.0.8/README.en.md)。系统要求仍为 Windows 10 22H2 或更高版本、REFramework 和 D3D12。WebView2 105 的验证在独立宿主中完成，尚未在游戏内验收。
+
+### English
+
+- REFF now supports **stable WebView2 Evergreen Runtime 105 and later**. The oldest build tested in the standalone host was **105.0.1343.25**. Keep your runtime up to date. On 104 or earlier, the host stops before browser creation and logs an update prompt.
+- Fixed plugin resource loading, high-DPI startup and native preview scaling on older runtimes. Existing plugins keep their isolated pages, `reff://` URLs, manifests and Lua/SDK interfaces.
+- See the [English installation guide](https://github.com/Monkeysama/REFF/blob/v1.0.8/README.en.md). Windows 10 22H2 or later, REFramework and D3D12 are still required. In-game verification on WebView2 105 is pending.
+
 ## v1.0.7 — 2026-12-16
 
 - 修复面板打开时用 Alt-Tab 切回游戏，鼠标短暂被拉回屏幕中心的问题。游戏锁定鼠标时，光标会从切出前的位置继续移动。
