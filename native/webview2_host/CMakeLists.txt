@@ -14,7 +14,13 @@ add_executable(reff-webview2-host WIN32 main.cpp runtime.cpp preview.cpp service
   ../common/ipc.cpp ../common/frame.cpp ../common/manifest.cpp)
 target_include_directories(reff-webview2-host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
   "${WEBVIEW2_ROOT}/build/native/include" "${REFF_ROOT}/.deps/reframework/dependencies/nlohmann" "${REFF_ROOT}/native/common")
-target_compile_definitions(reff-webview2-host PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+# 宿主启动检查与分发元数据共用锁文件中的最低 Runtime 主版本。
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REFF_ROOT}/dependencies.lock.json")
+file(READ "${REFF_ROOT}/dependencies.lock.json" REFF_DEPENDENCIES)
+string(JSON REFF_MIN_RUNTIME GET "${REFF_DEPENDENCIES}" webview2 minimumRuntime)
+string(REGEX MATCH "^[0-9]+" REFF_MIN_RUNTIME_MAJOR "${REFF_MIN_RUNTIME}")
+target_compile_definitions(reff-webview2-host PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
+  REFF_MIN_RUNTIME_MAJOR=${REFF_MIN_RUNTIME_MAJOR})
 target_compile_options(reff-webview2-host PRIVATE /utf-8 /EHsc /W4)
 target_link_libraries(reff-webview2-host PRIVATE "${WEBVIEW2_ROOT}/build/native/x64/WebView2LoaderStatic.lib"
   windowsapp d3d11 dxgi user32 ole32 shlwapi version shell32 CoreMessaging advapi32 crypt32)

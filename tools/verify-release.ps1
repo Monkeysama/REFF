@@ -35,6 +35,8 @@ foreach ($archive in $Archives) {
             $expectedVersion=(Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'version.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
             if ($package.version -ne $expectedVersion -or $package.embeddedShellVersion -ne $expectedVersion -or $package.resources -ne 'embedded') { throw '分发版本或内嵌资源标识与版本源不符' }
             if ($package.backend -ne 'webview2' -or $package.runtimeIncluded) { throw '后端或共享 Runtime 元数据不正确' }
+            $minimumRuntime=(Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'dependencies.lock.json') -Raw -Encoding UTF8 | ConvertFrom-Json).webview2.minimumRuntime
+            if ($package.minimumRuntime -ne $minimumRuntime) { throw '分发包的 WebView2 最低版本与依赖锁文件不符' }
             if ($package.supportScope -ne 'all-reframework-games' -or $package.version -notmatch '^\d+\.\d+\.\d+$') { throw '正式版本或支持范围元数据不正确' }
             $manifest=Read-ZipText 'reff/package-manifest.json' | ConvertFrom-Json
             $listed=@{}

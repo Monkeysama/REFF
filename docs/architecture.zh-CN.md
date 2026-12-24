@@ -149,11 +149,11 @@ reframework/
   data/REFF/log/                 REFF 专用诊断日志
 ```
 
-WebView2Loader 静态链接到宿主。用户数据目录为 `data/REFF/cache/webview2`，诊断为 `data/REFF/log/webview2`。安装包不包含系统 Runtime、缓存或历史备份。宿主按必需接口判断兼容性，拒绝缺失依赖、旧系统及非稳定渠道。
+WebView2Loader 静态链接到宿主。用户数据目录为 `data/REFF/cache/webview2`，诊断为 `data/REFF/log/webview2`。安装包不包含系统 Runtime、缓存或历史备份。自 v1.0.8 起，宿主在创建环境前检查稳定版 Runtime 主版本至少为 105，创建后复核实际版本并探测必需接口。最低主版本取自 `dependencies.lock.json`，与安装包及诊断摘要一致。
 
 支持 `ICoreWebView2_22` 时，宿主用原生过滤器处理所有来源的请求。缺少此接口时，旧过滤器处理 Shell 和插件入口，宿主通过 WebView2 内部 CDP 会话接管跨源 iframe 的子资源。两条路径共用同一资源路由、文件检查和响应头，不开放调试端口。诊断摘要的 `legacyFrameResources` 表示是否启用了这条兼容路径。
 
-保留 `reff://` 和插件独立来源时，独立宿主最低实测通过的 x64 Runtime 为 **105.0.1343.25**。微软在 [Runtime 105 对应的预发布 SDK](https://learn.microsoft.com/en-us/microsoft-edge/webview2/release-notes/sdk/1-0-1340-prerelease) 中加入了自定义协议注册。104.0.1293.70 在带注册信息创建环境时异常退出，跳过注册也无法导航到 Shell。105 的结果仅覆盖已测构建和独立测试场景，游戏内仍需单独验收。
+保留 `reff://` 和插件独立来源时，独立宿主最低实测通过的 x64 Runtime 为 **105.0.1343.25**。微软在 [Runtime 105 对应的预发布 SDK](https://learn.microsoft.com/en-us/microsoft-edge/webview2/release-notes/sdk/1-0-1340-prerelease) 中加入了自定义协议注册。未加版本检查时，104.0.1293.70 在带注册信息创建环境时异常退出，跳过注册也无法导航到 Shell。105 的结果仅覆盖已测构建和独立测试场景，游戏内仍需单独验收。
 
 官方网页以 Windows RCDATA 保存在宿主模块中，直接返回资源字节，不落盘解压；`reff://shell/` 路由、MIME、CSP 和公共模块 URL 不变。插件资源仍从清单限定的磁盘根加载，并检查路径和重解析点。独立自检可显式使用固定测试页面，正式运行不会回退到磁盘 Shell。
 

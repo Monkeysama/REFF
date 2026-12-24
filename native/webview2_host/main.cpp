@@ -35,7 +35,8 @@ namespace comp = winrt::Windows::UI::Composition;
 namespace capture = winrt::Windows::Graphics::Capture;
 namespace direct = winrt::Windows::Graphics::DirectX;
 using Clock = std::chrono::steady_clock;
-// Runtime 兼容性取决于必需接口是否可用，不再按固定版本号设置门槛。
+// 105 之前的 Runtime 可能在创建带自定义协议的环境时崩溃，必须先检查主版本。
+constexpr unsigned long minimum_runtime_major=REFF_MIN_RUNTIME_MAJOR;
 constexpr wchar_t runtime_download[]=L"https://developer.microsoft.com/microsoft-edge/webview2/";
 
 // IPC 按钮编号固定为左/右/中 = 0/1/2；仅 UI 线程使用，不能与 DOM 的 button 编号混淆。
@@ -78,7 +79,7 @@ public:
         const auto get_version=reinterpret_cast<RtlVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"RtlGetVersion"));
         if(!get_version || get_version(&os)!=0)throw std::runtime_error("OS version detection failed");
         report["osBuild"]=os.dwBuildNumber;report["minimumOsBuild"]=19045;
-        report["minimumRuntime"]="0.0.0.0";
+        report["minimumRuntime"]=std::to_string(minimum_runtime_major)+".0.0.0";
         report["runtimeDownload"]=winrt::to_string(runtime_download);
         if(os.dwMajorVersion<10 || os.dwBuildNumber<19045)
             throw std::runtime_error("Windows 10 22H2 (19045) or later required; other OS builds not validated");
@@ -91,10 +92,10 @@ public:
         std::wstring detected_version=version?version:L"";CoTaskMemFree(version);
         report["runtimeDetectionHresult"] = static_cast<long>(detected);
         if (FAILED(detected) || detected_version.empty()) throw std::runtime_error("Stable WebView2 Runtime missing; install Evergreen Runtime from the runtimeDownload URL");
-        check_runtime(detected_version);
+        const auto runtime_major=check_runtime(detected_version);
         // 110 在 125% DPI 下即使设置 Controller3 仍可能保留系统缩放，导致首帧尺寸无法确认。
         // 只对旧资源接口所在的版本段设置进程缩放，新版继续使用控制器的物理像素设置。
-        if(std::wcstoul(detected_version.c_str(),nullptr,10)<122)
+        if(runtime_major<122)
             winrt::check_hresult(options->put_AdditionalBrowserArguments(L"--force-device-scale-factor=1"));
         if (!capture::GraphicsCaptureSession::IsSupported()) throw std::runtime_error("GraphicsCapture unsupported");
         using winrt::Windows::Foundation::Metadata::ApiInformation;
@@ -337,10 +338,14 @@ public:
     }
 private:
     // 同时校验预检测与实际创建的环境，避免注册表或环境变量覆盖通道选择后静默使用预览版。
-    void check_runtime(const std::wstring& version) {
+    unsigned long check_runtime(const std::wstring& version) {
         report["runtime"]=winrt::to_string(version);
         if(version.empty() || version.find_first_not_of(L"0123456789.")!=std::wstring::npos)
             throw std::runtime_error("Stable Evergreen Runtime required; preview channels are not supported");
+        const auto major=std::wcstoul(version.c_str(),nullptr,10);
+        if(major<minimum_runtime_major)
+            throw std::runtime_error("WebView2 Runtime "+std::to_string(minimum_runtime_major)+" or later required; update Evergreen Runtime from the runtimeDownload URL");
+        return major;
     }
     // 诊断仅保存耗时分布，不保存输入；上限防止长时间运行无限积累样本。
     static json percentiles(std::vector<double> samples) {
