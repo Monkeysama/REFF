@@ -24,4 +24,5 @@
 - v1.0.6 的鼠标命中和无边框标题栏上下拖动已由用户在《怪物猎人：荒野》中复测通过（2026-11-22，修复提交 `397ae79`）。
 - 面板保持打开时的 Alt-Tab 与快捷键重开需要区分。恢复焦点时系统坐标可能仍在桌面，直接重建输入源会丢失相对模式和虚拟位置。保留已建立的相对模式，重新计时判断解锁，快捷键重开仍按当时的系统位置判断。
 - v1.0.6–1.0.7 在 Runtime 110 上可通过检测和 IPC 握手，但因缺少 [ICoreWebView2_22](https://learn.microsoft.com/en-us/microsoft-edge/webview2/release-notes/sdk/1-0-2365-46) 在 `development-mode` 后报 `0x80004002`。后续兼容实现保留跨源隔离，旧过滤器只能加载入口，子资源由宿主 CDP 会话接管。核对摘要的 `runtime` 与 `legacyFrameResources`，不要仅凭检测成功判断可用。
-- 独立宿主已在微软 x64 Runtime 110.0.1587.57 上运行未修改的 Vue、React、HTML 示例及 AVM 5.1.2、WDS 1.3.2 前端（后两者使用模拟 Lua 数据）。不等同于游戏内验收或确认最低版本。复测可用微软更新目录包 `72db134b-dd5a-4e6d-adda-0c36c175a655` 解出的版本目录，无需降级系统。110 在 125% DPI 下仅设置 Controller3 仍可能首帧超时，CSS zoom 后 DOMRect 也不含实际缩放，回归应保留非 100% DPI 和连续缩放测试。
+- 兼容实现 `f6633fb` 保持 `reff://` 和跨源隔离时，最低实测 x64 Runtime 为 105.0.1343.25（[自定义协议在 105 以实验接口引入](https://learn.microsoft.com/en-us/microsoft-edge/webview2/release-notes/sdk/1-0-1340-prerelease)）。105.0.1343.25、105.0.1343.53 和 110.0.1587.57 均通过独立宿主测试，包括未修改的 Vue、React、HTML 示例及 AVM 5.1.2、WDS 1.3.2 前端（后两者使用模拟 Lua 数据）。未验证更早的 105 补丁或游戏内业务。104.0.1293.70 带自定义协议创建环境时异常退出，略过注册能创建环境但无法打开 Shell。旧版复测可单独指定 NuGet 包 `WebView2.Runtime.X64` 中的版本目录，不降级系统。
+- 110 在 125% DPI 下仅设置 Controller3 仍可能首帧超时，CSS zoom 后 DOMRect 也不含实际缩放，回归应保留非 100% DPI 和连续缩放测试。110 的独立运行时可从微软更新目录包 `72db134b-dd5a-4e6d-adda-0c36c175a655` 解出。

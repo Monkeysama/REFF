@@ -30,7 +30,10 @@
  };
  const sidebarArrow=compact=>{const button=document.querySelector('.nav-pin'),transform=getComputedStyle(button.querySelector('.chrome-icon')).transform;
   check(button.getAttribute('aria-expanded')===String(!compact),'sidebar arrow expanded state');
-  check(compact?transform==='none':transform==='matrix(-1, 0, 0, -1, 0, 0)','sidebar arrow direction');};
+  if(compact){check(transform==='none','sidebar arrow direction');return;}
+  // 旧版 Chromium 将 sin(180°) 序列化为约 1.22e-16，按实际矩阵验证旋转、缩放和位移。
+  const m=new DOMMatrixReadOnly(transform);
+  check(m.is2D&&m.a===-1&&m.d===-1&&Math.abs(m.b)<1e-12&&Math.abs(m.c)<1e-12&&m.e===0&&m.f===0,'sidebar arrow direction');};
  // 通过实际语言控件切换，验证首字随语言和折叠状态即时更新，保留完整可访问名称。
  const monograms=chinese=>{for(const id of ['example.vue','example.react','example.html']){
   const item=menu(id),name=item.getAttribute('aria-label'),expected=chinese?Array.from(name.trim())[0]:id.split('.').pop().slice(0,2).toUpperCase();
