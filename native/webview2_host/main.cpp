@@ -266,9 +266,9 @@ public:
             pump_viewport();
         }
         if(!ready && now-begun>std::chrono::seconds(15))throw std::runtime_error("WebView2 initialization timed out");
-        if(visible && viewport_in_flight){
+        if(visible){
             if(retry_publish)publish_packed();
-            if(viewport_in_flight)recover_viewport(now);
+            if(viewport_in_flight || input_wait)recover_viewport(now);
         }
         const auto capture_started=Clock::now();
         auto frame=pool.TryGetNextFrame(); if(!frame) return;
@@ -295,8 +295,12 @@ public:
             const auto* stamp=bytes+22*map.RowPitch+98*4;
             const auto generation=std::uint32_t(stamp[2])|(std::uint32_t(stamp[1])<<8)|(std::uint32_t(stamp[0])<<16);
             if(game_capture_count++<4)event("captured-generation",{{"actual",generation},{"expected",viewport_generation},{"bgra",{stamp[0],stamp[1],stamp[2],stamp[3]}}});
-            const bool matched=ready && stamp[3]==255 && generation==(viewport_generation&0xffffffu);
-            if(viewport_in_flight)last_stamp=generation;
+            const bool matched=ready && matches_stamp(stamp);
+            if(matched && generation!=(viewport_generation&0xffffffu)){
+                if(!corrected_stamps++)event("viewport-color-corrected",{{"generation",viewport_generation},{"actual",generation}});
+            }
+            if(visible && focused && !matched)watch_input();
+            if(viewport_in_flight || input_wait)last_stamp=generation;
             if(matched) {
                 packed.resize(size_t(width)*height*4);
                 for(int y=0;y<height;++y) memcpy(packed.data()+size_t(y)*width*4,bytes+y*map.RowPitch,width*4);
@@ -314,30 +318,46 @@ public:
     // STA 只暂存已校验过的本代完整像素。共享区忙时下一 tick 非阻塞重试，静止页面不必等下一次绘制。
     bool publish_packed() {
         const auto preview=runtime?runtime->preview_frame(packed.data(),width*4,width,height,viewport_generation):reff::PreviewFrame{};
-        if(!shared.write(packed.data(),width,height,viewport_generation,preview)){
-            retry_publish=viewport_in_flight;
+        bool changed=false;
+        if(!shared.write(packed.data(),width,height,viewport_generation,preview,&changed)){
+            retry_publish=visible;
             return false;
         }
         if(!published_count)report["firstPublishedMs"]=std::chrono::duration<double,std::milli>(Clock::now()-launched).count();
         ++published_count;published_bytes+=packed.size();
+        // 重复画面不会改变共享帧序号，不能据此认定输入后的画面已有更新。
+        if(changed)++changed_frames;
+        if(input_wait && !changed){retry_publish=false;return true;}
+        if(input_wait && capture_rebuilt)
+            event("input-frame-restored",{{"generation",viewport_generation},
+                {"waitMs",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-viewport_started).count()}});
+        input_wait=false;
         if(viewport_in_flight){
             event("viewport-complete",{{"generation",viewport_generation},{"width",width},{"height",height},
                 {"layoutMs",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-viewport_started).count()},
                 {"pendingGeneration",pending_generation},{"retriedWrite",retry_publish}});
-            retry_publish=false;
             viewport_in_flight=false;
-            pump_viewport();
         }
+        retry_publish=false;
+        pump_viewport();
         return true;
     }
 
-    // 可见视口每代最多重绘、重建各一次。保留网页、IPC、原代次和总超时，不重放任何业务请求。
+    // 首帧后仅在输入或标记异常时等待反馈。连续移动不推迟截止时间，等待期间新尺寸仍能立即生效。
+    void watch_input() {
+        if(!ready || viewport_in_flight || input_wait)return;
+        input_wait=true;
+        viewport_started=Clock::now();
+        repaint_requested=false;capture_rebuilt=false;last_stamp=-1;
+    }
+
+    // 同一次等待最多重绘、重建各一次。保留网页、IPC、原代次和总超时，不重放任何业务请求。
     void recover_viewport(Clock::time_point now) {
         const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(now-viewport_started).count();
         if(elapsed<400)return;
         if(elapsed>=5000){
             report["viewportTimeout"]={{"generation",viewport_generation},{"width",width},{"height",height},
-                {"lastStamp",last_stamp},{"writeBusy",retry_publish},{"elapsedMs",elapsed}};
+                {"lastStamp",last_stamp},{"writeBusy",retry_publish},{"elapsedMs",elapsed},{"afterInput",input_wait}};
             throw std::runtime_error("visible viewport capture timed out");
         }
         // 已拿到正确画面时只等共享区可写，重建图形设备不会解除占用。
@@ -346,13 +366,18 @@ public:
             capture_rebuilt=true;
             create_capture();
             stamp_viewport();
-            event("capture-rebuilt",{{"generation",viewport_generation},{"waitMs",elapsed},{"lastStamp",last_stamp}});
+            event("capture-rebuilt",{{"generation",viewport_generation},{"waitMs",elapsed},{"lastStamp",last_stamp},{"afterInput",input_wait}});
         }else if(!repaint_requested && !capture_rebuilt){
             repaint_requested=true;
-            winrt::check_hresult(controller->put_Bounds({0,0,width-1,height}));
-            winrt::check_hresult(controller->put_Bounds({0,0,width,height}));
+            // 交互期间只切换校验像素，避免临时调整宽度干扰鼠标命中和插件布局。
+            if(!input_wait){
+                winrt::check_hresult(controller->put_Bounds({0,0,width-1,height}));
+                winrt::check_hresult(controller->put_Bounds({0,0,width,height}));
+            }
+            paint_phase=!paint_phase;
             stamp_viewport();
-            event("viewport-repaint",{{"generation",viewport_generation},{"waitMs",elapsed},{"lastStamp",last_stamp}});
+            if(!input_wait || (last_stamp>=0 && last_stamp!=int(viewport_generation&0xffffffu)))
+                event("viewport-repaint",{{"generation",viewport_generation},{"waitMs",elapsed},{"lastStamp",last_stamp},{"afterInput",input_wait}});
         }
     }
 
@@ -373,6 +398,7 @@ public:
     // 在断开 IPC 前也能落盘完整的故障统计，避免服务线程回收宿主时丢失诊断。
     void write_summary() {
         report["exitCode"]=result;report["publishedFrames"]=published_count;report["publishedBytes"]=published_bytes;
+        report["changedFrames"]=changed_frames;report["correctedStamps"]=corrected_stamps;
         report["captureAndPublishCpuWallUs"]=percentiles(capture_samples);
         report["gpuReadbackMapWallUs"]=percentiles(map_samples);
         report["gameValidated"]=false;
@@ -409,6 +435,7 @@ private:
         pending_generation=0;
         if(generation==viewport_generation && next_width==width && next_height==height)return;
         viewport_generation=generation;
+        input_wait=false;
         retry_publish=false;repaint_requested=false;capture_rebuilt=false;last_stamp=-1;
         viewport_in_flight=true;viewport_started=Clock::now();
         // 同尺寸重开时让 WebView2 真正重新布局。临时宽度只作用于控制器，不改外框、捕获池或共享帧。
@@ -418,7 +445,21 @@ private:
         resize(next_width,next_height);
     }
 
-    // 页面用一个不透明像素标记实际绘制代次，隔离尺寸变化与异步浏览器合成之间的竞态。
+    // 相邻代次的原始颜色只差 1。第二像素放大各通道低三位的间距，并以独立相位确认重绘。
+    // 两个像素都必须匹配，避免对原值直接放宽容差后把旧画面当成新代次。
+    int check_color(int component) const {
+        return 16+(component&7)*16+(paint_phase?8:0);
+    }
+    bool matches_stamp(const unsigned char* stamp) const {
+        if(stamp[3]!=255 || stamp[7]!=255)return false;
+        for(int i=0;i<3;++i){
+            const int expected=int((viewport_generation>>(8*i))&255);
+            if(std::abs(stamp[2-i]-expected)>2 || std::abs(stamp[6-i]-check_color(expected))>2)return false;
+        }
+        return true;
+    }
+
+    // 两个像素由同一次页面绘制提交，校验像素位于 x=99，避开 x=100 的预览标记。
     void stamp_viewport() {
         const auto g=viewport_generation&0xffffffu;
         // Bounds 的 COM 返回不代表网页已使用新视口；只在真实 innerWidth/innerHeight 匹配后标记该代画面。
@@ -429,7 +470,10 @@ private:
             "stamp.id='reff-capture-stamp';stamp.style.cssText='position:fixed!important;left:98px!important;top:22px!important;"
             "width:1px!important;height:1px!important;z-index:2147483647!important;pointer-events:none!important';"
             "document.documentElement.appendChild(stamp);}stamp.style.backgroundColor='rgb("+
-            std::to_string(g&255)+","+std::to_string((g>>8)&255)+","+std::to_string((g>>16)&255)+")';}requestAnimationFrame(ack)})()";
+            std::to_string(g&255)+","+std::to_string((g>>8)&255)+","+std::to_string((g>>16)&255)+")';"
+            "stamp.style.setProperty('box-shadow','1px 0 rgb("+std::to_string(check_color(int(g)))+","+
+            std::to_string(check_color(int(g>>8)))+","+std::to_string(check_color(int(g>>16)))+")','important');"
+            "}requestAnimationFrame(ack)})()";
         web->ExecuteScript(reff::widen(code).c_str(),nullptr);
     }
 
@@ -522,6 +566,7 @@ private:
             focused=visible;
             if(!visible) {
                 suspend_input();
+                input_wait=false;
                 retry_publish=false;
                 viewport_in_flight=false;
             }
@@ -537,7 +582,7 @@ private:
         }
         if(type=="focus"){
             focused=message.value("value",false);
-            if(!focused)suspend_input();
+            if(!focused){input_wait=false;suspend_input();}
             return;
         }
         if(!web || !visible || !focused) return;
@@ -565,6 +610,7 @@ private:
             if(kind==COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE)point={0,0};
             winrt::check_hresult(composition->SendMouseInput(kind,static_cast<COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS>(keys),
                 action=="wheel"?UINT(message.value("delta",0)):0,point));
+            watch_input();
         } else if(type=="key") {
             const auto action=message.value("action",std::string{});const int key=message.value("key",0),flags=message.value("modifiers",0);
             int modifiers=0;if(flags&2)modifiers|=8;if(flags&4)modifiers|=2;if(flags&8)modifiers|=1;if(flags&128)modifiers|=4;
@@ -578,7 +624,9 @@ private:
                 if(key=='V')args["commands"]={"paste"};if(key=='X')args["commands"]={"cut"};
             }
             cdp(L"Input.dispatchKeyEvent",args);
+            watch_input();
         } else if(type=="ime") {
+            watch_input();
             const auto action=message.value("action",std::string{}),text=message.value("text",std::string{});
             if(action=="commit") cdp(L"Input.insertText",{{"text",text}});
             else cdp(L"Input.imeSetComposition",{{"text",action=="cancel"?"":text},
@@ -618,11 +666,13 @@ private:
     std::uint64_t pending_generation{};
     int pending_width{},pending_height{};
     bool viewport_in_flight=false;
+    bool input_wait=false,paint_phase=false;
     bool retry_publish=false,repaint_requested=false,capture_rebuilt=false;
     int last_stamp=-1;
     Clock::time_point viewport_started{};
     int game_capture_count{};
     std::uint64_t published_count{},published_bytes{};
+    std::uint64_t changed_frames{},corrected_stamps{};
     std::vector<double> map_samples,capture_samples;
     std::string active_input;
     reff::Channel channel;reff::SharedFrame shared;reff::Queue<reff::Json> incoming;

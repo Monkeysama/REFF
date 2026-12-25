@@ -81,9 +81,33 @@ if($behaviorMode){return}
 $renderUi=Join-Path $fixture 'render\ui'
 $renderPlugins=Join-Path $fixture 'render\plugins'
 New-Item -ItemType Directory -Path $renderUi,$renderPlugins -Force | Out-Null
-[IO.File]::WriteAllText((Join-Path $renderUi 'index.html'),'<html><body style="margin:0;background:transparent"><div style="position:fixed;left:16px;top:16px;width:80px;height:80px;background:#40a0e0"></div><span id="counter" style="position:fixed;left:120px;top:20px"></span><script>let n=0;setInterval(()=>counter.textContent=++n,16)</script></body></html>',(New-Object Text.UTF8Encoding($false)))
+[IO.File]::WriteAllText((Join-Path $renderUi 'index.html'),@'
+<html><body style="margin:0;background:transparent">
+<div style="position:fixed;left:16px;top:16px;width:80px;height:80px;background:#40a0e0"></div>
+<span id="counter" style="position:fixed;left:120px;top:20px"></span>
+<button id="option" style="position:fixed;left:160px;top:80px;width:80px;height:60px;border:0;background:black"></button>
+<script>
+let n=0, clicks=0;
+const timer=setInterval(()=>counter.textContent=++n,16);
+const optionButton=document.getElementById('option');
+optionButton.onclick=()=>{
+  clearInterval(timer);
+  // 模拟日志里的第 12 代被读成 13，仅改变原始像素；第二像素仍属于第 12 代。
+  const stamp=document.getElementById('reff-capture-stamp');
+  if(stamp.style.backgroundColor==='rgb(12, 0, 0)')stamp.style.backgroundColor='rgb(13,0,0)';
+  optionButton.style.background=++clicks===1?'#00ff00':'#ff0000';
+};
+optionButton.onmouseleave=()=>{
+  if(clicks!==1)return;
+  const stamp=document.getElementById('reff-capture-stamp');
+  // 让两个像素都指向相邻代次，宿主必须拒收，直到重绘恢复本代标记。
+  if(stamp.style.backgroundColor==='rgb(13, 0, 0)')stamp.style.setProperty('box-shadow','1px 0 rgb(96,16,16)','important');
+  optionButton.style.background='#0000ff';
+};
+</script></body></html>
+'@,(New-Object Text.UTF8Encoding($false)))
 & (Join-Path $BuildRoot 'Release\reff-wv2-dx12.exe') (Join-Path $BuildRoot 'Release\reff-webview2-host.exe') (Join-Path $fixture 'dx12') $renderUi $renderPlugins *> (Join-Path $fixture 'dx12.log')
 if($LASTEXITCODE -ne 0){Get-Content (Join-Path $fixture 'dx12.log') -Tail 20;throw "P1 DX12 验证失败：$fixture"}
 & (Join-Path $BuildRoot 'Release\reff-wv2-fault.exe') (Join-Path $BuildRoot 'Release\reff-webview2-host.exe') (Join-Path $fixture 'fault') $renderUi $renderPlugins *> (Join-Path $fixture 'fault.log')
 if($LASTEXITCODE -ne 0){Get-Content (Join-Path $fixture 'fault.log') -Tail 20;throw "P1 故障验证失败：$fixture"}
-Write-Host 'P1 真实 DX12/连续缩放及八项故障自检通过。'
+Write-Host 'P1 真实 DX12/连续缩放及十项故障自检通过。'

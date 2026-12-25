@@ -1,4 +1,5 @@
 #include "frame.hpp"
+#include "painted_viewport.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -108,8 +109,7 @@ Json scenario(const std::filesystem::path& host, const std::filesystem::path& ou
                     if (generation != expected_generation || width != expected_width || height != expected_height)
                         throw std::runtime_error("first/new visible frame is not the latest viewport");
                     const auto* stamp = pixels.data()+(22*width+98)*4;
-                    const auto painted = std::uint32_t(stamp[2])|(std::uint32_t(stamp[1])<<8)|(std::uint32_t(stamp[0])<<16);
-                    if (stamp[3] != 255 || painted != (expected_generation&0xffffffu))
+                    if (reff::test::painted_viewport(stamp) != (expected_generation&0xffffffu))
                         throw std::runtime_error("shared frame lacks painted viewport acknowledgement");
                     if (!received) { received = true; first_ms = GetTickCount64()-shown; }
                 }

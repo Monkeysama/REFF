@@ -30,7 +30,8 @@ void SharedFrame::open(const std::wstring& session, bool create) {
 
 // 写入完整帧再递增序号；浏览器忙或游戏正在读取时丢弃本次更新即可。
 //浏览器可能因鼠标移动重复提交内容相同的整帧；像素未变时不递增序号，避免重复触发 DX12 上传。
-bool SharedFrame::write(const void* bgra, int width, int height, std::uint64_t viewport_generation, const PreviewFrame& preview) {
+bool SharedFrame::write(const void* bgra, int width, int height, std::uint64_t viewport_generation, const PreviewFrame& preview, bool* changed) {
+    if (changed) *changed = false;
     if (!data_ || width < 320 || height < 240 || width > frame_max_width || height > frame_max_height) return false;
     DWORD acquired = WaitForSingleObject(mutex_.get(), 0);
     if (acquired != WAIT_OBJECT_0 && acquired != WAIT_ABANDONED) return false;
@@ -42,6 +43,7 @@ bool SharedFrame::write(const void* bgra, int width, int height, std::uint64_t v
     }
     std::memcpy(data_->pixels, bgra, bytes); data_->width = width; data_->height = height;
     data_->viewport_generation = viewport_generation; data_->preview=preview; ++data_->sequence;
+    if (changed) *changed = true;
     ReleaseMutex(mutex_.get()); return true;
 }
 

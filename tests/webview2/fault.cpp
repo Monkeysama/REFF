@@ -1,4 +1,5 @@
 #include "frame.hpp"
+#include "painted_viewport.hpp"
 #include "host_health.hpp"
 #include <filesystem>
 #include <fstream>
@@ -30,6 +31,7 @@ Json scenario(const std::filesystem::path& host,const std::filesystem::path& out
     if(!AssignProcessToJobObject(job.get(),owner.get())) {TerminateProcess(owner.get(),1);throw std::runtime_error("test Job assignment failed");}
     ResumeThread(thread.get());thread.reset();
     const auto began=GetTickCount64();bool hello=false;int frames=0;
+    const int initial_generation=action=="stamp-drift"?12:1;
     std::uint64_t sequence{},generation{};std::vector<std::uint8_t> pixels;int width{},height{};
     auto wait_frame=[&](std::uint64_t expected) {
         if(!frame.read(pixels,sequence,width,height,generation,expected))return false;
@@ -42,16 +44,50 @@ Json scenario(const std::filesystem::path& host,const std::filesystem::path& out
         while(auto message=incoming.pop())if(message->value("type",std::string{})=="hello") {
             if(message->value("sessionId",std::string{})!=narrow(session))throw std::runtime_error("session mismatch");
             hello=true;channel.send({{"type","visible"},{"value",true}});
-            channel.send({{"type","viewport"},{"width",960},{"height",640},{"generation",1}});
+            channel.send({{"type","viewport"},{"width",960},{"height",640},{"generation",initial_generation}});
         }
-        if(wait_frame(1))++frames;
+        if(wait_frame(initial_generation))++frames;
         if(WaitForSingleObject(owner.get(),0)==WAIT_OBJECT_0)throw std::runtime_error("test host exited before initial frames");
         Sleep(8);
     }
     if(!hello || frames<5)throw std::runtime_error("initial capture timed out");
     Json report={{"scenario",action},{"sessionId",narrow(session)},{"initialFrames",frames},{"gameValidated",false}};
     const auto triggered=GetTickCount64();
-    if(action=="capture-reset") {
+    if(action=="visible-click" || action=="stamp-drift") {
+        // 在正常首帧后模拟断流或标记偏差。只向独立宿主发一次点击，不重开、不重排、不重放输入。
+        if(action=="visible-click"){
+            channel.send({{"type","host-selftest"},{"action","capture-stall"}});
+            Sleep(150);
+        }
+        auto mouse=[&](const char* kind,int x) {
+            channel.send({{"type","mouse"},{"action",kind},{"x",x},{"y",100},{"button",0}});
+        };
+        auto expect_color=[&](int b,int g,const char* error) {
+            const auto start=GetTickCount64();
+            while(GetTickCount64()-start<4000){
+                if(wait_frame(initial_generation)){
+                    const auto* pixel=pixels.data()+(100*width+190)*4;
+                    if(pixel[2]==255)throw std::runtime_error("click replayed");
+                    if(pixel[0]==b && pixel[1]==g && pixel[2]==0 && pixel[3]==255){
+                        const auto* stamp=pixels.data()+(22*width+98)*4;
+                        if(reff::test::painted_viewport(stamp)!=initial_generation)
+                            throw std::runtime_error("accepted adjacent viewport");
+                        if(action=="stamp-drift" && g && stamp[2]!=13)
+                            throw std::runtime_error("stamp drift was not exercised");
+                        return;
+                    }
+                }
+                Sleep(8);
+            }
+            throw std::runtime_error(error);
+        };
+        mouse("move",190);mouse("down",190);mouse("up",190);
+        expect_color(0,255,"click did not update the visible panel");
+        report["recoveryMs"]=GetTickCount64()-triggered;
+        mouse("move",320);
+        expect_color(255,0,"hover did not update after recovery");
+        channel.send({{"type","shutdown"}});
+    } else if(action=="capture-reset") {
         channel.send({{"type","host-selftest"},{"action",action}});
         channel.send({{"type","viewport"},{"width",960},{"height",640},{"generation",2}});
         frames=0;
@@ -70,7 +106,7 @@ Json scenario(const std::filesystem::path& host,const std::filesystem::path& out
         while(GetTickCount64()-triggered<6000 && frames<5) {
             if(wait_frame(2)){
                 const auto* stamp=pixels.data()+(22*width+98)*4;
-                if(stamp[0]!=0||stamp[1]!=0||stamp[2]!=2||stamp[3]!=255)
+                if(reff::test::painted_viewport(stamp)!=2)
                     throw std::runtime_error("recovered stale viewport");
                 if(!frames)report["recoveryMs"]=GetTickCount64()-triggered;
                 ++frames;
@@ -149,7 +185,7 @@ int wmain(int argc,wchar_t** argv) {
     Json report={{"passed",false},{"gameValidated",false},{"scenarios",Json::array()}};
     try {
         const auto host=std::filesystem::absolute(argv[1]);
-        for(const auto* action:{"capture-reset","capture-stall","hidden-resize","renderer-crash","browser-crash","pipe-disconnect","host-exit","shutdown"}) {
+        for(const auto* action:{"visible-click","stamp-drift","capture-reset","capture-stall","hidden-resize","renderer-crash","browser-crash","pipe-disconnect","host-exit","shutdown"}) {
             report["scenarios"].push_back(scenario(host,output/action,action));
             std::cout<<action<<" passed\n";
         }

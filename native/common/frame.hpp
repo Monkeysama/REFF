@@ -22,7 +22,7 @@ class SharedFrame {
 public:
     ~SharedFrame();
     void open(const std::wstring& session, bool create);
-    bool write(const void* bgra, int width, int height, std::uint64_t viewport_generation = 1, const PreviewFrame& preview = {});
+    bool write(const void* bgra, int width, int height, std::uint64_t viewport_generation = 1, const PreviewFrame& preview = {}, bool* changed = nullptr);
     bool read(std::vector<std::uint8_t>& pixels, std::uint64_t& sequence, int& width, int& height,
               std::uint64_t& viewport_generation, std::uint64_t expected_viewport_generation = 0, PreviewFrame* preview = nullptr);
     bool read(std::vector<std::uint8_t>& pixels, std::uint64_t& sequence, int& width, int& height) {
