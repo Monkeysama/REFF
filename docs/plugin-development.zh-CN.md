@@ -2,7 +2,7 @@
 
 本文档说明第三方插件如何声明使用 REFF、注册 Lua 服务、提供 Vue/React/原生页面，以及处理中文输入。
 
-REFF v1.0.8 的最低兼容目标为 **WebView2 Runtime 105**。现有插件无需迁移清单、Lua 注册、SDK 调用或 `reff://` 资源地址。若希望覆盖最低版本，请按 Chromium 105 的能力检查最终产物中的 JavaScript、CSS 和 Web API，在对应运行时上测试页面；依赖更新特性的插件应注明自己的最低版本。
+REFF v1.0.9 的最低兼容目标为 **WebView2 Runtime 105**。现有插件无需迁移清单、Lua 注册、SDK 调用或 `reff://` 资源地址。若希望覆盖最低版本，请按 Chromium 105 的能力检查最终产物中的 JavaScript、CSS 和 Web API，在对应运行时上测试页面；依赖更新特性的插件应注明自己的最低版本。
 
 ## 接入模型
 

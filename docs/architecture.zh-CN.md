@@ -153,7 +153,7 @@ reframework/
   data/REFF/log/                 REFF 专用诊断日志
 ```
 
-WebView2Loader 静态链接到宿主。用户数据目录为 `data/REFF/cache/webview2`，诊断为 `data/REFF/log/webview2`。安装包不包含系统 Runtime、缓存或历史备份。自 v1.0.8 起，宿主在创建环境前检查稳定版 Runtime 主版本至少为 105，创建后复核实际版本并探测必需接口。最低主版本取自 `dependencies.lock.json`，与安装包及诊断摘要一致。
+WebView2Loader 静态链接到宿主。用户数据目录为 `data/REFF/cache/webview2`，诊断为 `data/REFF/log/webview2`。安装包不包含系统 Runtime、缓存或历史备份。自 v1.0.9 起，宿主在创建环境前检查稳定版 Runtime 主版本至少为 105，创建后复核实际版本并探测必需接口。最低主版本取自 `dependencies.lock.json`，与安装包及诊断摘要一致。
 
 支持 `ICoreWebView2_22` 时，宿主用原生过滤器处理所有来源的请求。缺少此接口时，旧过滤器处理 Shell 和插件入口，宿主通过 WebView2 内部 CDP 会话接管跨源 iframe 的子资源。两条路径共用同一资源路由、文件检查和响应头，不开放调试端口。诊断摘要的 `legacyFrameResources` 表示是否启用了这条兼容路径。
 

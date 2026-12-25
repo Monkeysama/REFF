@@ -1,5 +1,17 @@
 # 更新日志
 
+## v1.0.9 — 2026-12-25
+
+- 修复面板保持打开时，插件点击已经生效但画面要等重新按 Home 才更新的问题。输入后的画面会自动恢复，不重复执行用户操作。
+- 修复 WebView2 捕获帧的相邻代次颜色偏差导致有效画面被丢弃的问题，继续保持插件接口、Lua 通信和页面隔离不变。
+- 旧版捕获中断、交互恢复、连续缩放和故障日志回归均已覆盖 WebView2 105 与 159。游戏内验证仍以用户实际运行结果为准。
+
+### English
+
+- Fixed a freeze where a plugin click took effect but the visible panel stayed stale until REFF was reopened. The frame is recovered while the panel remains open without replaying the input.
+- Fixed adjacent viewport-generation color drift causing valid WebView2 frames to be discarded. Plugin APIs, Lua communication and page isolation remain unchanged.
+- Capture interruption, interactive recovery, continuous scaling and failure-log regressions cover WebView2 105 and 159. In-game verification still depends on the user's actual game session.
+
 ## v1.0.8 — 2026-12-25
 
 - REFF 现支持 **WebView2 Evergreen 稳定版 105 及以上**。独立宿主实测通过的最早版本为 **105.0.1343.25**。建议保持最新版，无需降级。104 及更早版本会在创建浏览器前停止，并在日志中提示更新。

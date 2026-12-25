@@ -19,7 +19,7 @@ REFF 是 REFramework 的扩展，不替换或修改 REFramework 原有菜单和�
 - **浏览器运行时**　Microsoft WebView2 Evergreen 稳定版 **105 或更高版本**。推荐保持最新版，无需降级。独立宿主实测通过的最早版本为 **105.0.1343.25**，104 及更早版本不受支持。
 - **插件**　已有插件的目录、清单、Lua 和 Web SDK 接口保持不变。使用新版浏览器专属功能的插件可能需要更高版本。
 
-v1.0.8 正式版默认面向全部 RE Engine 游戏，统一使用一个核心包；游戏须已接入 REFramework，并以 **D3D12** 运行。未列出的 REFramework 目标使用通用档案。D3D11 绘制后端尚未实现。
+v1.0.9 正式版默认面向全部 RE Engine 游戏，统一使用一个核心包；游戏须已接入 REFramework，并以 **D3D12** 运行。未列出的 REFramework 目标使用通用档案。D3D11 绘制后端尚未实现。
 
 | 游戏 | 历史游戏内测试 |
 | --- | --- |
@@ -33,7 +33,7 @@ v1.0.8 正式版默认面向全部 RE Engine 游戏，统一使用一个核心�
 
 先安装对应游戏的 [REFramework](https://github.com/praydog/REFramework)，使用 Windows 10 22H2 或更新系统，并以 **D3D12** 运行游戏。
 
-1. 从 [Releases](https://github.com/Monkeysama/REFF/releases/latest) 下载 `REFF-1.0.8.zip`。
+1. 从 [Releases](https://github.com/Monkeysama/REFF/releases/latest) 下载 `REFF-1.0.9.zip`。
 2. 退出游戏，把包内的 `reframework` 文件夹解压到游戏根目录，与已有文件夹合并，提示时覆盖同名 REFF 文件。
 3. 启动游戏，关闭 REFramework 原生菜单，按 **Home** 打开 REFF；按 **Home** 或 **Esc** 关闭。已有用户保存的快捷键会保留，可在 REFF 设置中修改。
 

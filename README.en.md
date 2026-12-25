@@ -6,7 +6,7 @@ REFF lets REFramework plugins build in-game interfaces with Vue, React or plain 
 
 ## Requirements
 
-| Component | REFF v1.0.8 |
+| Component | REFF v1.0.9 |
 | --- | --- |
 | Windows | Windows 10 22H2 (build 19045) or later, x64 |
 | WebView2 | **Microsoft WebView2 Evergreen Runtime 105 or later**, stable channel |
@@ -22,12 +22,12 @@ One package covers all REFramework targets. REFF uses a generic profile for unli
 | Monster Hunter Rise | Tested |
 | Other RE Engine games | Untested |
 
-These records cover earlier game tests. Verification of v1.0.8 on WebView2 105 used the standalone host. In-game verification on 105 is pending.
+These records cover earlier game tests. Verification of v1.0.9 on WebView2 105 used the standalone host. In-game verification on 105 is pending.
 
 ## Install or update
 
 1. Install the [REFramework build for your game](https://github.com/praydog/REFramework) and close the game.
-2. Download **`REFF-1.0.8.zip`** from [GitHub Releases](https://github.com/Monkeysama/REFF/releases/tag/v1.0.8).
+2. Download **`REFF-1.0.9.zip`** from [GitHub Releases](https://github.com/Monkeysama/REFF/releases/tag/v1.0.9).
 3. Extract the archive into the game folder next to the game executable. Merge the `reframework` folders and replace the existing REFF files when prompted. Update the DLL and the web host together.
 4. Start the game, close the native REFramework menu and press **Home** to open REFF. Press **Home** or **Esc** to close it. Upgrades preserve your saved hotkey.
 
