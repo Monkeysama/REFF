@@ -60,6 +60,26 @@ Json scenario(const std::filesystem::path& host,const std::filesystem::path& out
         report["recoveredFrames"]=frames;
         report["recoveryMs"]=GetTickCount64()-triggered;
         channel.send({{"type","shutdown"}});
+    } else if(action=="capture-stall") {
+        // 同尺寸重开前让捕获断流。不得补发显示请求，原会话必须自行恢复，继续产出带新标记的画面。
+        channel.send({{"type","visible"},{"value",false}});
+        channel.send({{"type","host-selftest"},{"action",action}});
+        channel.send({{"type","viewport"},{"width",960},{"height",640},{"generation",2}});
+        channel.send({{"type","visible"},{"value",true}});
+        frames=0;
+        while(GetTickCount64()-triggered<6000 && frames<5) {
+            if(wait_frame(2)){
+                const auto* stamp=pixels.data()+(22*width+98)*4;
+                if(stamp[0]!=0||stamp[1]!=0||stamp[2]!=2||stamp[3]!=255)
+                    throw std::runtime_error("recovered stale viewport");
+                if(!frames)report["recoveryMs"]=GetTickCount64()-triggered;
+                ++frames;
+            }
+            if(WaitForSingleObject(owner.get(),8)==WAIT_OBJECT_0)break;
+        }
+        if(frames<5)throw std::runtime_error("same-size reopen failed to recover stalled capture");
+        report["recoveredFrames"]=frames;
+        channel.send({{"type","shutdown"}});
     } else if(action=="hidden-resize") {
         channel.send({{"type","visible"},{"value",false}});
         channel.send({{"type","viewport"},{"width",960},{"height",640},{"generation",2}});
@@ -84,11 +104,37 @@ Json scenario(const std::filesystem::path& host,const std::filesystem::path& out
     HostHealth health;health.started(began);
     report["hostHealthDetected"]=health.failure(GetTickCount64(),true,true,false)!=nullptr;
     report["exitCode"]=code;report["elapsedAfterTriggerMs"]=GetTickCount64()-triggered;
+    const auto logs=output/L"data"/L"REFF"/L"log"/L"webview2";
+    if(action=="capture-stall") {
+        // 若故障注入失效，正常重开也能读到新帧，必须检查实际恢复路径。
+        std::ifstream input(logs/"events.jsonl");
+        int repaints=0,rebuilds=0;
+        for(std::string line;std::getline(input,line);){
+            const auto entry=Json::parse(line);
+            if(entry.value("generation",0)!=2)continue;
+            if(entry.value("poolRecreated",false))throw std::runtime_error("same-size reopen recreated frame pool");
+            if(entry.at("event")=="viewport-repaint")++repaints;
+            if(entry.at("event")=="capture-rebuilt")++rebuilds;
+        }
+        if(repaints!=1||rebuilds!=1)throw std::runtime_error("unexpected capture recovery attempts");
+    }
     if(crash) {
-        std::ifstream input(output/L"data"/L"REFF"/L"log"/L"webview2"/L"events.jsonl");
+        std::ifstream input(logs/"events.jsonl");
         bool observed=false;std::string line;
         while(std::getline(input,line))if(Json::parse(line).value("event",std::string{})=="process-failed")observed=true;
         if(!observed)throw std::runtime_error("no actual WebView2 ProcessFailed event recorded");
+        // 故障摘要和事件必须属于同一个会话，下一次快捷键重开后仍可独立排查。
+        std::ifstream summary(logs/"last-failure"/"summary.json"),events(logs/"last-failure"/"events.jsonl");
+        const auto saved=Json::parse(summary);
+        if(saved.at("exitCode")!=2 || saved.at("sessionId")!=narrow(session) || !saved.contains("error"))
+            throw std::runtime_error("missing failure statistics");
+        bool started=false,recorded=false;
+        while(std::getline(events,line)){
+            const auto entry=Json::parse(line);
+            if(entry.value("event","")=="started")started=entry.at("sessionId")==narrow(session);
+            if(entry.value("event","")=="error" && entry.at("message")==saved.at("error"))recorded=true;
+        }
+        if(!started||!recorded)throw std::runtime_error("incomplete or stale failure events");
         report["processFailedObserved"]=true;
     }
     report["passed"]=true;return report;
@@ -103,7 +149,7 @@ int wmain(int argc,wchar_t** argv) {
     Json report={{"passed",false},{"gameValidated",false},{"scenarios",Json::array()}};
     try {
         const auto host=std::filesystem::absolute(argv[1]);
-        for(const auto* action:{"capture-reset","hidden-resize","renderer-crash","browser-crash","pipe-disconnect","host-exit","shutdown"}) {
+        for(const auto* action:{"capture-reset","capture-stall","hidden-resize","renderer-crash","browser-crash","pipe-disconnect","host-exit","shutdown"}) {
             report["scenarios"].push_back(scenario(host,output/action,action));
             std::cout<<action<<" passed\n";
         }

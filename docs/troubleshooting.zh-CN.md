@@ -3,6 +3,7 @@
 以下路径均相对于游戏的 `reframework` 目录；安装步骤见 [README](../README.md#安装)。
 
 - 面板不显示：确认 REFramework 已加载，关闭原生菜单后按 Home；检查 `data/REFF/log/`。
+- 按 Home 重开后画面停住时，请记录时间、等待时长、正在使用的插件和游戏是否仍能响应。保留 `data/REFF/log/webview2/` 和同期的 `re2_framework_log.txt`。当前会话的 `events.jsonl` 中，`viewport-repaint` 表示请求重绘，`capture-rebuilt` 表示重建捕获，`viewport-complete` 表示已发布匹配的新画面。若宿主报错退出，`last-failure/` 保留最近一次错误的事件和摘要；按 `sessionId` 核对两者是否属于同一次启动。
 - 页面纯灰或资源缺失：重新安装正式核心包；自建插件请核对资源路径及 API 版本。
 - 运行时缺失或过旧时，查看 `data/REFF/log/webview2/summary.json` 中的 `runtime`（实际版本）和 `minimumRuntime`（最低版本）。v1.0.8 要求 WebView2 Evergreen 稳定版 105 及以上。若未安装、版本低于 105 或缺少所需接口，请从 [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/) 更新。REFF 不自动安装依赖。
 - 中文输入异常：默认构建已启用透明 IME 代理；检查 `data/REFF/log/` 并说明发生在主页面还是插件输入框。

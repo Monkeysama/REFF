@@ -69,6 +69,10 @@ public:
             {sizeof(DispatcherQueueOptions), DQTYPE_THREAD_CURRENT, DQTAT_COM_STA},
             reinterpret_cast<ABI::Windows::System::IDispatcherQueueController**>(winrt::put_abi(dispatcher))));
         log.open(output / "events.jsonl", std::ios::trunc);
+        // 本次事件不能与上次退出摘要混用，故障快照另存于 last-failure。
+        std::error_code ignored;
+        std::filesystem::remove(output/"summary.json",ignored);
+        report["sessionId"]=reff::narrow(game_session);
         if(!game_session.empty()) {
             shared.open(game_session,false);
             channel.start(game_session,false,[this](reff::Json message){incoming.push(std::move(message));});
@@ -124,7 +128,7 @@ public:
             }).Get()));
         begun = Clock::now();
         SetTimer(window, 1, 16, nullptr);
-        event("started", {{"mode","detached"}, {"runtime",report["runtime"]}});
+        event("started", {{"mode","detached"}, {"runtime",report["runtime"]},{"sessionId",report["sessionId"]}});
     }
 
     // 图形捕获资源由 STA 线程独占；独立重建检查释放旧池、会话及 D3D11 设备，不触碰游戏设备。
@@ -234,15 +238,18 @@ public:
         // 桥脚本注册完成后由 Runtime 导航，防止首个文档缺少注入。
     }
 
-    // 仅应用一项已调度视口；完成其实际捕获前不允许新请求反复重建捕获池。
+    // 同尺寸重开仍更新网页布局和预览代次，只在物理尺寸变化时重建帧池和读回纹理。
     void resize(int w, int h) {
-        width=w; height=h; staging.Reset();
-        root.Size({float(w),float(h)});
+        const bool changed=w!=width || h!=height;
+        if(changed){
+            width=w; height=h; staging.Reset();
+            root.Size({float(w),float(h)});
+            pool.Recreate(capture_device,direct::DirectXPixelFormat::B8G8R8A8UIntNormalized,2,{w,h});
+        }
         if (controller) winrt::check_hresult(controller->put_Bounds({0,0,w,h}));
-        pool.Recreate(capture_device,direct::DirectXPixelFormat::B8G8R8A8UIntNormalized,2,{w,h});
         if(runtime)runtime->viewport(w,h,viewport_generation);
         if(ready) stamp_viewport();
-        event("resize", {{"width",w},{"height",h}});
+        event("resize", {{"width",w},{"height",h},{"generation",viewport_generation},{"poolRecreated",changed}});
     }
 
     // STA 定时器消费 IPC 和最新捕获帧；BGRA 通过共享内存交给游戏侧 DX12，不访问屏幕。
@@ -258,9 +265,10 @@ public:
             if(!IsWindow(window)) return;
             pump_viewport();
         }
-        if ((!ready && now-begun>std::chrono::seconds(15)) ||
-            (visible && viewport_in_flight && now-viewport_started>std::chrono::seconds(5))) {
-            throw std::runtime_error("initialization or capture timed out");
+        if(!ready && now-begun>std::chrono::seconds(15))throw std::runtime_error("WebView2 initialization timed out");
+        if(visible && viewport_in_flight){
+            if(retry_publish)publish_packed();
+            if(viewport_in_flight)recover_viewport(now);
         }
         const auto capture_started=Clock::now();
         auto frame=pool.TryGetNextFrame(); if(!frame) return;
@@ -287,29 +295,64 @@ public:
             const auto* stamp=bytes+22*map.RowPitch+98*4;
             const auto generation=std::uint32_t(stamp[2])|(std::uint32_t(stamp[1])<<8)|(std::uint32_t(stamp[0])<<16);
             if(game_capture_count++<4)event("captured-generation",{{"actual",generation},{"expected",viewport_generation},{"bgra",{stamp[0],stamp[1],stamp[2],stamp[3]}}});
-            bool published=false;
-            if(ready && generation==(viewport_generation&0xffffffu)) {
+            const bool matched=ready && stamp[3]==255 && generation==(viewport_generation&0xffffffu);
+            if(viewport_in_flight)last_stamp=generation;
+            if(matched) {
                 packed.resize(size_t(width)*height*4);
                 for(int y=0;y<height;++y) memcpy(packed.data()+size_t(y)*width*4,bytes+y*map.RowPitch,width*4);
-                const auto preview=runtime?runtime->preview_frame(bytes,map.RowPitch,width,height,viewport_generation):reff::PreviewFrame{};
-                published=shared.write(packed.data(),width,height,viewport_generation,preview);
             }
             context->Unmap(staging.Get(),0);
             frame.Close();frame=nullptr;texture.Reset();access=nullptr;
-            if(published && viewport_in_flight) {
-                event("viewport-complete",{{"generation",viewport_generation},{"width",width},{"height",height},
-                    {"layoutMs",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-viewport_started).count()},
-                    {"pendingGeneration",pending_generation}});
-                viewport_in_flight=false;
-                pump_viewport();
-            }
-            if(published) {
-                if(!published_count)report["firstPublishedMs"]=std::chrono::duration<double,std::milli>(Clock::now()-launched).count();
-                ++published_count;published_bytes+=size_t(size.Width)*size.Height*4;
+            if(matched && publish_packed()) {
                 if(map_samples.size()<16384) {map_samples.push_back(map_us);
                     capture_samples.push_back(std::chrono::duration<double,std::micro>(Clock::now()-capture_started).count());}
             }
             return;
+        }
+    }
+
+    // STA 只暂存已校验过的本代完整像素。共享区忙时下一 tick 非阻塞重试，静止页面不必等下一次绘制。
+    bool publish_packed() {
+        const auto preview=runtime?runtime->preview_frame(packed.data(),width*4,width,height,viewport_generation):reff::PreviewFrame{};
+        if(!shared.write(packed.data(),width,height,viewport_generation,preview)){
+            retry_publish=viewport_in_flight;
+            return false;
+        }
+        if(!published_count)report["firstPublishedMs"]=std::chrono::duration<double,std::milli>(Clock::now()-launched).count();
+        ++published_count;published_bytes+=packed.size();
+        if(viewport_in_flight){
+            event("viewport-complete",{{"generation",viewport_generation},{"width",width},{"height",height},
+                {"layoutMs",std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-viewport_started).count()},
+                {"pendingGeneration",pending_generation},{"retriedWrite",retry_publish}});
+            retry_publish=false;
+            viewport_in_flight=false;
+            pump_viewport();
+        }
+        return true;
+    }
+
+    // 可见视口每代最多重绘、重建各一次。保留网页、IPC、原代次和总超时，不重放任何业务请求。
+    void recover_viewport(Clock::time_point now) {
+        const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(now-viewport_started).count();
+        if(elapsed<400)return;
+        if(elapsed>=5000){
+            report["viewportTimeout"]={{"generation",viewport_generation},{"width",width},{"height",height},
+                {"lastStamp",last_stamp},{"writeBusy",retry_publish},{"elapsedMs",elapsed}};
+            throw std::runtime_error("visible viewport capture timed out");
+        }
+        // 已拿到正确画面时只等共享区可写，重建图形设备不会解除占用。
+        if(retry_publish)return;
+        if(elapsed>=1500 && !capture_rebuilt){
+            capture_rebuilt=true;
+            create_capture();
+            stamp_viewport();
+            event("capture-rebuilt",{{"generation",viewport_generation},{"waitMs",elapsed},{"lastStamp",last_stamp}});
+        }else if(!repaint_requested && !capture_rebuilt){
+            repaint_requested=true;
+            winrt::check_hresult(controller->put_Bounds({0,0,width-1,height}));
+            winrt::check_hresult(controller->put_Bounds({0,0,width,height}));
+            stamp_viewport();
+            event("viewport-repaint",{{"generation",viewport_generation},{"waitMs",elapsed},{"lastStamp",last_stamp}});
         }
     }
 
@@ -325,6 +368,10 @@ public:
         web.Reset(); controller.Reset(); composition.Reset(); environment.Reset();
         runtime.reset();
         root=nullptr; compositor=nullptr;
+        write_summary();
+    }
+    // 在断开 IPC 前也能落盘完整的故障统计，避免服务线程回收宿主时丢失诊断。
+    void write_summary() {
         report["exitCode"]=result;report["publishedFrames"]=published_count;report["publishedBytes"]=published_bytes;
         report["captureAndPublishCpuWallUs"]=percentiles(capture_samples);
         report["gpuReadbackMapWallUs"]=percentiles(map_samples);
@@ -362,6 +409,7 @@ private:
         pending_generation=0;
         if(generation==viewport_generation && next_width==width && next_height==height)return;
         viewport_generation=generation;
+        retry_publish=false;repaint_requested=false;capture_rebuilt=false;last_stamp=-1;
         viewport_in_flight=true;viewport_started=Clock::now();
         // 同尺寸重开时让 WebView2 真正重新布局。临时宽度只作用于控制器，不改外框、捕获池或共享帧。
         // 只有下方恢复目标尺寸，且页面按目标宽高绘制本代标记后，才允许发布。
@@ -445,6 +493,8 @@ private:
         if(type=="host-selftest" && selftest && web) {
             const auto action=message.value("action",std::string{});
             if(action=="capture-reset") {create_capture();resize(width,height);event("capture-rebuilt",{});}
+            // 独立故障测试只停掉本宿主的捕获会话，保留网页与 IPC，交由正式恢复逻辑处理。
+            else if(action=="capture-stall" && session) {session.Close();session=nullptr;}
             else if(action=="renderer-crash")web->CallDevToolsProtocolMethod(L"Page.crash",L"{}",nullptr);
             else if(action=="browser-crash")web->CallDevToolsProtocolMethod(L"Browser.crash",L"{}",nullptr);
             return;
@@ -472,6 +522,7 @@ private:
             focused=visible;
             if(!visible) {
                 suspend_input();
+                retry_publish=false;
                 viewport_in_flight=false;
             }
             // Hidden Visual 无需隐藏 HWND；禁用浏览器捕获会停止帧输出，恢复时仍应重新取得最新画面。
@@ -535,11 +586,17 @@ private:
         }
     }
     void fail(const std::string& message,HRESULT hr) noexcept {
+        result=2;
         try { report["error"]=message; report["hresult"]=static_cast<long>(hr);
-            std::ofstream(output/"summary.json")<<report.dump(2);
             event("error",{{"message",message},{"hresult",static_cast<long>(hr)}});
+            write_summary();
+            // 只保留最近一次故障的配对日志。正常重开、关机均不会覆盖它。
+            const auto failure=output/"last-failure";
+            std::filesystem::create_directories(failure);
+            for(const auto* file:{"events.jsonl","summary.json"})
+                std::filesystem::copy_file(output/file,failure/file,std::filesystem::copy_options::overwrite_existing);
         } catch(...) {}
-        result=2; DestroyWindow(window);
+        DestroyWindow(window);
     }
     void event(const char* name,json details) {
         details["event"]=name;
@@ -561,6 +618,8 @@ private:
     std::uint64_t pending_generation{};
     int pending_width{},pending_height{};
     bool viewport_in_flight=false;
+    bool retry_publish=false,repaint_requested=false,capture_rebuilt=false;
+    int last_stamp=-1;
     Clock::time_point viewport_started{};
     int game_capture_count{};
     std::uint64_t published_count{},published_bytes{};

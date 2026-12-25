@@ -86,4 +86,4 @@ New-Item -ItemType Directory -Path $renderUi,$renderPlugins -Force | Out-Null
 if($LASTEXITCODE -ne 0){Get-Content (Join-Path $fixture 'dx12.log') -Tail 20;throw "P1 DX12 验证失败：$fixture"}
 & (Join-Path $BuildRoot 'Release\reff-wv2-fault.exe') (Join-Path $BuildRoot 'Release\reff-webview2-host.exe') (Join-Path $fixture 'fault') $renderUi $renderPlugins *> (Join-Path $fixture 'fault.log')
 if($LASTEXITCODE -ne 0){Get-Content (Join-Path $fixture 'fault.log') -Tail 20;throw "P1 故障验证失败：$fixture"}
-Write-Host 'P1 真实 DX12/连续缩放及七项故障自检通过。'
+Write-Host 'P1 真实 DX12/连续缩放及八项故障自检通过。'
